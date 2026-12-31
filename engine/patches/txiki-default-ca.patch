@@ -13,7 +13,7 @@
 # earlier chains are kept until the runtime ends (a configured connection points at its own). lws: the set replaces
 # ca_bundle_data and bumps a generation; tjs__lws_select_vhost makes new client vhosts (same proxy settings, kept from
 # init) at the next connection, and leaves the old ones to the requests already on them. Callable any number of times.
-# libexec/node-shim/modules/tls.cjs answers setDefaultCACertificates with it; scripts/engine-api-floor.cjs holds it.
+# libexec/node-shim/modules/tls.cjs answers setDefaultCACertificates with it; scripts/build/engine-api-floor.cjs holds it.
 # private.h, mod_tls.c, lws-utils.c, vm.c; generated against the fully patched tree, so LAST.
 #
 # REBASED 2026-12-14 onto txiki.js v26.11.0: lws context is now lazily (re)created (keepalive moved to tjs__lws_keepalive_init; teardown is tjs__lws_teardown in vm.c, re-runnable), so proxy_cfgs is freed there; private.h lws struct grew log_cx

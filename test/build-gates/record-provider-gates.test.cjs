@@ -139,7 +139,7 @@ guardTests(defineGuard({
     // linux-x64-pty's TEXT ORACLE step as it was before the record, and the pin's install without its record line.
     const oracle = [
       '        run: |',
-      '          OV=$(node scripts/oracle-native-version.cjs)',
+      '          OV=$(node scripts/build/oracle-native-version.cjs)',
       '          npm i --prefix "$RUNNER_TEMP/oracle" @anthropic-ai/claude-code-linux-x64@"$OV" 2>&1 | tail -2',
       '          ORACLE="$RUNNER_TEMP/oracle/node_modules/@anthropic-ai/claude-code-linux-x64/claude"',
       '          echo "CLODE_NATIVE_ORACLE=$ORACLE" >> "$GITHUB_ENV"',

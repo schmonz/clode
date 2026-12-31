@@ -1,5 +1,5 @@
 'use strict';
-// scripts/build-tjs-boot.sh hosts the engine phases on POSIX. Git Bash runs
+// scripts/build/build-tjs-boot.sh hosts the engine phases on POSIX. Git Bash runs
 // the same graph entry point on Windows, where the graph itself launches Node.
 
 // WHY THIS FILE EXISTS AT ALL. The thing being changed here is a CI-only invocation, and
@@ -8,7 +8,7 @@
 // wrapper is written so that it CAN be run locally — it shells out to a resolver, a
 // loader and an engine, every one of which is a path, so a sandbox with stub programs at
 // those paths exercises the real file end to end. Every behavioural test below runs a
-// VERBATIM COPY of scripts/build-tjs-boot.sh (the bytes, not a paraphrase) against such a
+// VERBATIM COPY of scripts/build/build-tjs-boot.sh (the bytes, not a paraphrase) against such a
 // sandbox. What remains CI-only is whether the pinned slice for a given leg's target
 // actually fetches and passes the floor probe on that leg's machine; that is
 // test/build/bootstrap-engine-online.test.cjs's question, and ultimately the leg's.
@@ -25,10 +25,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../../guard.cjs');
 const { shTest, committedExecBit } = require('../../lib/posix-host.cjs');
-const G = require('../../../scripts/build-graph.cjs');
+const G = require('../../../scripts/build/build-graph.cjs');
 
 const REPO = path.join(__dirname, '../../..');
-const BOOT = path.join(REPO, 'scripts', 'build-tjs-boot.sh');
+const BOOT = path.join(REPO, 'scripts', 'build', 'build-tjs-boot.sh');
 const ACTION = path.join(REPO, '.github', 'actions', 'build-leg', 'action.yml');
 // The one token a CI log is grepped for. Spelled here so a rename has to be deliberate.
 const LOG_PREFIX = 'build-tjs-engine:';
@@ -47,9 +47,9 @@ function sandbox({ rc = 0, stdout = '', stderr = '', target = 'linux-amd64', nod
   };
   // The wrapper UNDER TEST: the real bytes, at the real relative path, so `$0`-relative
   // resolution is exercised rather than assumed.
-  w(path.join(d, 'scripts', 'build-tjs-boot.sh'), fs.readFileSync(BOOT), 0o755);
+  w(path.join(d, 'scripts', 'build', 'build-tjs-boot.sh'), fs.readFileSync(BOOT), 0o755);
   // A resolver whose exit code and output the case chooses.
-  w(path.join(d, 'scripts', 'bootstrap-engine.sh'),
+  w(path.join(d, 'scripts', 'build', 'bootstrap-engine.sh'),
     '#!/bin/sh\n'
     + `case "$1" in --print-target) printf '%s\\n' '${target}'; exit 0 ;; esac\n`
     + `printf '%s' '${stdout}'\n`
@@ -74,7 +74,7 @@ function run(sb, args) {
   // is how "there is no node on this machine" becomes expressible at all.
   // Invoked DIRECTLY, not through `sh <path>`: that exercises the exec bit and the
   // shebang, which is how CI calls it, and it keeps PATH free to be almost empty.
-  const r = spawnSync(path.join(sb.dir, 'scripts', 'build-tjs-boot.sh'), args,
+  const r = spawnSync(path.join(sb.dir, 'scripts', 'build', 'build-tjs-boot.sh'), args,
     { encoding: 'utf8', env: { PATH: sb.binDir, HOME: sb.dir } });
   return { status: r.status, out: (r.stdout || ''), err: (r.stderr || '') };
 }
@@ -100,7 +100,7 @@ function verdict(out) {
 // ---------------------------------------------------------------------------
 // What the wrapper does.
 //
-// shTest, NOT test: every case below spawns scripts/build-tjs-boot.sh BY ITS OWN PATH,
+// shTest, NOT test: every case below spawns scripts/build/build-tjs-boot.sh BY ITS OWN PATH,
 // which on win32 is not an executable image at all — spawnSync answers `status: null`
 // and all nine cases failed on `null !== 0` in CI run 35521083887 (tests 216-224). The
 // skip, its stated reason, and the gate that keeps it from spreading live in
@@ -111,9 +111,9 @@ function verdict(out) {
 
 shTest('resolver exit 0 -> build-tjs.cjs runs UNDER the resolved engine, through the shim loader', () => {
   const sb = sandbox();
-  fs.writeFileSync(path.join(sb.dir, 'scripts', 'bootstrap-engine.sh'),
+  fs.writeFileSync(path.join(sb.dir, 'scripts', 'build', 'bootstrap-engine.sh'),
     `#!/bin/sh\ncase "$1" in --print-target) echo linux-amd64; exit 0 ;; esac\nprintf '%s\\n' '${sb.engine}'\n`);
-  fs.chmodSync(path.join(sb.dir, 'scripts', 'bootstrap-engine.sh'), 0o755);
+  fs.chmodSync(path.join(sb.dir, 'scripts', 'build', 'bootstrap-engine.sh'), 0o755);
   const r = run(sb, ['a-site', '--build-only']);
   assert.strictEqual(r.status, 0, r.err);
   assert.deepStrictEqual(argvOf(sb, 'tjs'), [
@@ -172,9 +172,9 @@ shTest('exit 3 with no node on the machine fails loudly rather than doing nothin
 
 shTest('the build\'s own exit status is the step\'s exit status', () => {
   const sb = sandbox({ engineExit: 7 });
-  fs.writeFileSync(path.join(sb.dir, 'scripts', 'bootstrap-engine.sh'),
+  fs.writeFileSync(path.join(sb.dir, 'scripts', 'build', 'bootstrap-engine.sh'),
     `#!/bin/sh\ncase "$1" in --print-target) echo linux-amd64; exit 0 ;; esac\nprintf '%s\\n' '${sb.engine}'\n`);
-  fs.chmodSync(path.join(sb.dir, 'scripts', 'bootstrap-engine.sh'), 0o755);
+  fs.chmodSync(path.join(sb.dir, 'scripts', 'build', 'bootstrap-engine.sh'), 0o755);
   const r = run(sb, ['a-site', '--build-only']);
   assert.strictEqual(r.status, 7,
     'the wrapper must not swallow or rewrite the build\'s status — a step that reports 0 '
@@ -212,7 +212,7 @@ shTest('it runs identically under dash', (t) => {
   try { dash = execFileSync('sh', ['-c', 'command -v dash'], { encoding: 'utf8' }).trim(); } catch { /* none */ }
   if (!dash) return t.skip('no dash on this box (the POSIX syntax floor is asserted by the guard below)');
   const sb = sandbox({ rc: 3 });
-  const r = spawnSync(dash, [path.join(sb.dir, 'scripts', 'build-tjs-boot.sh'), 'a-site', '--build-only'],
+  const r = spawnSync(dash, [path.join(sb.dir, 'scripts', 'build', 'build-tjs-boot.sh'), 'a-site', '--build-only'],
     { encoding: 'utf8', env: { PATH: sb.binDir, HOME: sb.dir } });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(verdict(r.stdout).engine, 'node');
@@ -236,7 +236,7 @@ function sitesMatching(yaml, re) {
   return out;
 }
 
-const NODE_SITE = /(^|\s)node\s+scripts\/build-runner\.cjs/;
+const NODE_SITE = /(^|\s)node\s+scripts\/build\/build-runner\.cjs/;
 function rawNodeSites(yaml) {
   return sitesMatching(yaml, NODE_SITE);
 }
@@ -319,7 +319,7 @@ const GUARD = defineGuard({
     // mode reads 0o666 (NTFS has no POSIX mode), so the fs answer turned this
     // structural rule into a platform report and the guard fired on Windows over a
     // file that is 100755 in the index. See test/lib/posix-host.cjs.
-    executable: committedExecBit('scripts/build-tjs-boot.sh'),
+    executable: committedExecBit('scripts/build/build-tjs-boot.sh'),
     yaml: fs.readFileSync(ACTION, 'utf8'),
     buildTjs: fs.readFileSync(path.join(REPO, 'scripts', 'build-tjs.cjs'), 'utf8'),
   }),
@@ -347,7 +347,7 @@ const GUARD = defineGuard({
       + `${bad.join(' / ')}`);
 
     // WHERE THE RESOLVER'S CACHE ACTUALLY IS. Every actions/cache entry for a bootstrap
-    // slice names a directory scripts/bootstrap-engine.sh writes, and that path is
+    // slice names a directory scripts/build/bootstrap-engine.sh writes, and that path is
     // `<cache root>/bootstrap/<tag>/<target>` — the `bootstrap/` segment is the
     // resolver's, not the cache root's. An entry that leaves it out names a directory
     // that never exists: actions/cache warns and saves nothing, the key never hits, and
@@ -443,7 +443,7 @@ const GUARD = defineGuard({
   control: () => ({
     sh: '#!/bin/bash\nif [[ -n "$x" ]]; then :; fi\necho no-verdict-here\n',
     executable: false,
-    yaml: '    - name: A brand new step\n      run: node scripts/build-runner.cjs --only engine.compile\n'
+    yaml: '    - name: A brand new step\n      run: node scripts/build/build-runner.cjs --only engine.compile\n'
       + '    - name: The source phase\n      if: never\n'
       + `        run: ./${G.ENTRY_REL} --only engine.source\n`
       + `    - name: Sloppy\n      run: bash ./${G.ENTRY_REL} --build-only\n`
@@ -451,14 +451,14 @@ const GUARD = defineGuard({
       + '        packages: build-base cmake nodejs\n'
       + '        path: ${{ github.workspace }}/.matrix/bootstrap-cache/${{ steps.bootstrap-tag.outputs.tag }}/${{ steps.name.outputs.target }}\n'
       + '        path: ~/.cache/clode/bootstrap/${{ steps.bootstrap-tag.outputs.tag }}/${{ steps.name.outputs.target }}\n',
-    buildTjs: "spawnSync('scripts/build-tjs-boot.sh');\n",
+    buildTjs: "spawnSync('scripts/build/build-tjs-boot.sh');\n",
   }),
 });
 
 guardTests(GUARD);
 
 test('build --out plans and passes the same single path to stage0 for the selected target', () => {
-  const runner = require('../../../scripts/build-runner.cjs');
+  const runner = require('../../../scripts/build/build-runner.cjs');
   assert.match(runner.USAGE, /--out/);
   assert.match(runner.USAGE, /fetch/);
   assert.throws(() => runner.parseArgs(['--out', '--plan']), /needs a value/);

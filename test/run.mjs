@@ -269,7 +269,7 @@ process.env.NODE_PATH = [path.join(HARNESS, 'node_modules'), process.env.NODE_PA
   .filter(Boolean).join(path.delimiter);
 
 // npm via its own npm-cli.js under THIS node (cross-platform; no npm/.cmd/shell) — same
-// approach as scripts/build-clode-main.mjs.
+// approach as scripts/build/build-clode-main.mjs.
 function npmCliPath() {
   const d = path.dirname(process.execPath);
   const found = [
@@ -328,13 +328,13 @@ if (!harnessOk()) {
 
 // Pre-build the esbuilt bundles (build/bundle/{clode-main,naude-entry}.bundle.cjs) that
 // test/build/quaude-naude-updateguard.test.cjs's naude tests require, BEFORE `node --test`
-// starts. test/build/build-clode-main.test.cjs also exercises scripts/build-clode-main.mjs for
+// starts. test/build/build-clode-main.test.cjs also exercises scripts/build/build-clode-main.mjs for
 // real, as one of the suite's own tests, and used to be this file's only source — but
 // node's test runner runs test FILES concurrently with no ordering guarantee, so
 // relying on that test having already finished by the time a naude test needs the
 // bundle is a race, not a guarantee. It lost that race here: naude tests failed with
-// `build-naude: --bundle not found: ... Pre-build it with 'node scripts/build-clode-
-// main.mjs'` — a missing prerequisite, not a product defect. Building it up front (fast:
+// `build-naude: --bundle not found: ... Pre-build it with 'node scripts/build/build-clode-main.mjs'`
+// — a missing prerequisite, not a product defect. Building it up front (fast:
 // ~2s once the esbuild toolchain is installed) removes the race instead of hoping to
 // win it. build-clode-main.test.cjs builds in isolation. Rebuild for a missing or damaged
 // postject too. Check exactly the receipt stage0 checks, including baked pins.
@@ -347,8 +347,8 @@ function currentBundles() {
   } catch { return false; }
 }
 if (!currentBundles()) {
-  console.error('run: pre-building build/bundle (node scripts/build-clode-main.mjs) ...');
-  execFileSync(process.execPath, [path.join('scripts', 'build-clode-main.mjs')], { stdio: 'inherit' });
+  console.error('run: pre-building build/bundle (node scripts/build/build-clode-main.mjs) ...');
+  execFileSync(process.execPath, [path.join('scripts', 'build', 'build-clode-main.mjs')], { stdio: 'inherit' });
 }
 
 // Hermetic guard (pure node; required in-process). Watch the real dirs a test must never touch.
@@ -539,10 +539,10 @@ const TREE_ALLOW_ENTRIES = [
       + 'Everything else that used to live under build/ (the toolchain cache, the tjs '
       + 'engine template, the harness) is SCRATCH and has moved off through buildPath() '
       + 'as of this task — build/ now holds only artifact dirs (and build/bundle, the '
-      + 'platform-independent esbuilt bundle scripts/build-clode-main.mjs declares as its '
+      + 'platform-independent esbuilt bundle scripts/build/build-clode-main.mjs declares as its '
       + 'own documented output dir).',
     provenBy: () => {
-      const p = path.join(ROOT, 'scripts', 'build-clode-main.mjs');
+      const p = path.join(ROOT, 'scripts', 'build', 'build-clode-main.mjs');
       return fs.existsSync(p) && fs.readFileSync(p, 'utf8').includes("'build', 'bundle'");
     },
   },

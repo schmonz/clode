@@ -18,7 +18,7 @@ const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
 // depName -> the version the code itself uses (what the manager must extract)
 const USED = {
   'txiki.js': () => /^txiki\.js (v\S+) /m.exec(read('engine/PINS.md'))[1],
-  cosmocc: () => require('../../scripts/cosmocc-pin.cjs').COSMOCC_VERSION,
+  cosmocc: () => require('../../scripts/build/cosmocc-pin.cjs').COSMOCC_VERSION,
   rcodesign: () => JSON.parse(read('deps/clode/rcodesign-pin.json')).version,
   'naude-embedded-node': () => require('../../libexec/clode-node.cjs').PINNED_VERSION,
   ugrep: () => /UGREP_VERSION: '([^']+)'/.exec(read('.github/workflows/suite.yml'))[1],
@@ -57,7 +57,7 @@ guardTests(defineGuard({
   floor: 6,
   read: () => {
     const list = execFileSync('git', ['ls-files'], { cwd: REPO, encoding: 'utf8' }).split('\n').filter(Boolean);
-    const wanted = ['engine/PINS.md', 'scripts/cosmocc-pin.cjs', 'deps/clode/rcodesign-pin.json', 'deps/clode/node-pin.json', '.github/workflows/suite.yml'];
+    const wanted = ['engine/PINS.md', 'scripts/build/cosmocc-pin.cjs', 'deps/clode/rcodesign-pin.json', 'deps/clode/node-pin.json', '.github/workflows/suite.yml'];
     return {
       renovate: JSON.parse(read('.github/renovate.json')),
       // every tracked path (so a fileMatch that names two is seen), with text for the ones a manager reads

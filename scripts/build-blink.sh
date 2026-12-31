@@ -85,7 +85,7 @@ trap 'exit 143' TERM
 
 # 0. The musl loader first: a few MB, and its sources can go stale (see fetch-musl-loader.sh), so a failure there
 #    shows before the long build rather than after it.
-sh "$HERE/scripts/fetch-musl-loader.sh" "$WORK/ld-musl-x86_64.so.1"
+sh "$HERE/scripts/build/fetch-musl-loader.sh" "$WORK/ld-musl-x86_64.so.1"
 
 # 1. Source at the pinned commit.
 SRC=$WORK/blink-src

@@ -118,7 +118,7 @@ const VERDICTS = {
       + 'per-link nonce — differing UUIDs were a symptom, never a cause. THREE MORE causes were '
       + 'found and fixed on 2026-09-20, by running the path perturbation to the END rather '
       + 'than stopping when the flag was accepted: (1) the build path in __FILE__ and in '
-      + 'debug info, closed by -ffile-prefix-map (scripts/file-prefix-map.cjs) -- which '
+      + 'debug info, closed by -ffile-prefix-map (scripts/build/file-prefix-map.cjs) -- which '
       + 'mapped NOTHING at first, because macOS resolves /var to /private/var and the '
       + 'compiler records the resolved spelling; (2) ld64 s debug map, 46 N_OSO stabs '
       + 'recording every object absolute path, +1016 bytes of string table, closed by '
@@ -172,7 +172,7 @@ const VERDICTS = {
     // out to `find` and `cp`, which have never been exercised on a windows runner — a
     // weekly job whose failure mode is "the script did not start" teaches people to ignore
     // it. Proving those two spawns on windows is what promotes this to weekly.
-    reason: 'scripts/ar-determinism.cjs probes PATH, finds mingw\'s GNU ar at '
+    reason: 'scripts/build/ar-determinism.cjs probes PATH, finds mingw\'s GNU ar at '
       + 'C:\\mingw64\\bin\\ar.EXE, and it accepts -D — so the leg logs '
       + '`ar-determinism: FLAGS`. But the leg is msvc:true and build-tjs.cjs configures it '
       + '-G Ninja -DCMAKE_C_COMPILER=cl, so cmake loads Windows-MSVC.cmake, which sets '
@@ -182,14 +182,14 @@ const VERDICTS = {
       + 'The leg\'s own `ar-determinism: WARNING` line says so verbatim.',
     // PATH INDEPENDENCE IS UNPROVEN HERE TOO, with a reason rather than a silence: cl takes
     // neither -ffile-prefix-map nor the -fdebug-prefix-map/-fmacro-prefix-map pair, so
-    // scripts/file-prefix-map.cjs's probe lands this leg in `unsupported` and changes NO
+    // scripts/build/file-prefix-map.cjs's probe lands this leg in `unsupported` and changes NO
     // argument. Its own lever is /PATHMAP, which appears nowhere in this repo. The leg's
     // `build-tjs: file-prefix-map: NONE ... (this compiler takes neither ...)` line says so
     // on every build, so the gap is visible in the log rather than only here.
     wouldFix: 'lib.exe has no -D. The MSVC levers are link.exe /Brepro (which zeroes the PE '
       + "TimeDateStamp and the debug directory's timestamp) plus lib.exe's own determinism; "
       + '/Brepro appears NOWHERE in this repo. Landing it means pushing it through '
-      + 'CMAKE_EXE_LINKER_FLAGS for the MSVC legs only — and scripts/ar-determinism.cjs is '
+      + 'CMAKE_EXE_LINKER_FLAGS for the MSVC legs only — and scripts/build/ar-determinism.cjs is '
       + 'engine-recipe source, so touching it rebuilds all 44 legs.',
     evidence: 'CI run 35487107745, both publisher legs: `build-tjs: ar-determinism: WARNING '
       + 'probed C:\\mingw64\\bin\\ar.EXE but cmake chose .../MSVC/14.51.36231/bin/Hostx64/'
@@ -272,7 +272,7 @@ const VERDICTS = {
   // ---- VM guests: the engine build IS the job -----------------------------------------
   'netbsd-amd64': tooSlow(`${VM_GUEST}. NetBSD specifically has an ARCHIVE-grain result `
     + '(GNU ar (NetBSD Binutils nb1) 2.42 is NOT deterministic; ar qcD + ranlib -D IS, '
-    + 'measured on a live 11.0_RC2 guest and shipped via scripts/ar-determinism.cjs) — that '
+    + 'measured on a live 11.0_RC2 guest and shipped via scripts/build/ar-determinism.cjs) — that '
     + 'is an archive fact, NOT an engine verdict, and this field is why the two cannot be '
     + 'confused.'),
   'netbsd-arm64': tooSlow(`${VM_GUEST} (timeout 300: arm64 under TCG).`),

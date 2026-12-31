@@ -30,7 +30,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   ESBUILD_PIN, BUNDLE_SOURCE_ROOT, importedPackages, requiredPackages, bundleInputsRefusal,
-} = require('../../scripts/bundle-inputs-gate.cjs');
+} = require('../../scripts/build/bundle-inputs-gate.cjs');
 
 // Writes { 'relative/path': 'contents' } into a throwaway tree and hands back its root.
 function fixture(t, files) {
@@ -46,7 +46,7 @@ function fixture(t, files) {
 
 // WHAT AN INSTALLED BUNDLER IS CALLED is the GATE'S decision, not this file's. npm's
 // bin-links writes `esbuild` on POSIX and `esbuild.cmd` on Windows, and
-// scripts/bundle-inputs-gate.cjs looks for whichever the host uses (the same branch
+// scripts/build/bundle-inputs-gate.cjs looks for whichever the host uses (the same branch
 // ensureEsbuild takes). A fixture that spelled the POSIX name unconditionally therefore built
 // a tree the gate CORRECTLY calls incomplete: on windows-latest the "no refusal" test above
 // got a refusal that was right about everything (CI run 35494754445, 2223 tests, this one of
@@ -56,7 +56,7 @@ function fixture(t, files) {
 // gate against a checkout with an EMPTY node_modules and reads back the path the refusal says
 // it looked in. The name cannot drift from the product because it IS the product's answer,
 // and it stays one seam -- the gate's own -- rather than a second copy of the branch. (The
-// alternative was exporting the name from scripts/bundle-inputs-gate.cjs, which is engine
+// alternative was exporting the name from scripts/build/bundle-inputs-gate.cjs, which is engine
 // recipe: a one-line export there rebuilds every leg in the fleet.)
 let bundlerName = null;
 function checkoutBundlerName() {

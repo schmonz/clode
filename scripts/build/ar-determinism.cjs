@@ -44,7 +44,7 @@
 //     ar takes D      -> teach cmake the deterministic archive rules (qcD / qD / ranlib -D)
 //     ar refuses D    -> leave cmake's rules alone; ZERO_AR_DATE is this toolchain's lever
 //
-// SHAPE: the same house pattern as scripts/ccache-launcher.cjs and scripts/platform-tag.cjs --
+// SHAPE: the same house pattern as scripts/build/ccache-launcher.cjs and scripts/platform-tag.cjs --
 // pure decision functions plus injectable I/O seams, so a test can exercise every branch
 // (including the ones this host cannot reach) without require()ing scripts/build-tjs.cjs,
 // which runs a whole engine build the moment it is loaded.
@@ -52,7 +52,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { findTool } = require('../libexec/clode-hosttools.cjs');
+const { findTool } = require('../../libexec/clode-hosttools.cjs');
 
 // The archive rules, spelled ONCE. `<CMAKE_AR>`/`<CMAKE_RANLIB>`/`<TARGET>`/`<OBJECTS>` are
 // cmake's own placeholders, kept verbatim rather than substituted here: cmake expands them

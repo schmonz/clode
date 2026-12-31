@@ -38,8 +38,8 @@ const REPO = path.join(__dirname, '../..');
 // node:test's `{ skip }` wants, so the reason travels into the TAP output instead of a
 // bare `true` that says nothing to whoever reads a skipped run.
 //
-// Skipping is the honest verdict here, not a dodge. scripts/bootstrap-engine.sh and
-// scripts/build-tjs-boot.sh are POSIX sh ON PURPOSE — they run in alpine containers and
+// Skipping is the honest verdict here, not a dodge. scripts/build/bootstrap-engine.sh and
+// scripts/build/build-tjs-boot.sh are POSIX sh ON PURPOSE — they run in alpine containers and
 // in minimal VM guests where bash may be absent — and NO Windows leg goes through
 // either one: the msvc legs in .github/actions/build-leg/action.yml run
 // `node scripts/build-tjs.cjs --build-only` natively, while the resolver and the

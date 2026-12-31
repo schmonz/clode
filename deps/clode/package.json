@@ -1,7 +1,7 @@
 {
   "name": "clode-build",
   "private": true,
-  "description": "Build tools for clode. scripts/build-clode-main.mjs provisions esbuild and postject in a toolchain directory keyed by host platform and Node major version. Keep deps/clode free of node_modules. The runtime packages for quaude and naude are listed in deps/claude. See test/build/clode-self-deps.test.cjs.",
+  "description": "Build tools for clode. scripts/build/build-clode-main.mjs provisions esbuild and postject in a toolchain directory keyed by host platform and Node major version. Keep deps/clode free of node_modules. The runtime packages for quaude and naude are listed in deps/claude. See test/build/clode-self-deps.test.cjs.",
   "devDependencies": {
     "esbuild": "0.28.2",
     "postject": "1.0.0-alpha.6"

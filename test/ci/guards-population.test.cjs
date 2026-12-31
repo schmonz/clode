@@ -568,7 +568,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // output on every OS; a path.join literal would match on this box (path.sep is '/') but
   // silently mismatch on Windows, exactly the bug this whole fix is about.
   //
-  // scripts/build-graph.cjs ADDED 2026-09-21, and this is the mechanism working as designed
+  // scripts/build/build-graph.cjs ADDED 2026-09-21, and this is the mechanism working as designed
   // rather than a baseline absorbing a change: the build-graph declaration landed
   // gate-shaped (its bundle-output derivation REFUSES rather than answering empty), pushed
   // the uncontrolled count to 30 against a baseline of 29, and went red at authoring time.
@@ -586,7 +586,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // test/build-gates/render-build-graph-gates.test.cjs controls it, which returned the
   // count to 29 — the baseline did not move for this one either.
   //
-  // scripts/build-runner.cjs ADDED 2026-09-21, the same mechanism a THIRD time, and the
+  // scripts/build/build-runner.cjs ADDED 2026-09-21, the same mechanism a THIRD time, and the
   // interesting one: the file did not become a gate, it became VISIBLE as one. Its argument
   // parser grew a pattern-match beside its throws (`/^-/.test(v)`, closing the hole where a
   // flag with its value dropped fell through to the default), which is what the classifier
@@ -618,7 +618,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // accepted sentence was still true about the NAME. Uncontrolled therefore falls to 28
   // and the baseline moves with it; this is the ratchet doing the thing it is for.
   //
-  // scripts/oracle-native-version.cjs ADDED 2026-09-25 (CellSegmenter phase 3, task 8), the
+  // scripts/build/oracle-native-version.cjs ADDED 2026-09-25 (CellSegmenter phase 3, task 8), the
   // carve-probe mechanism a fifth time: gate-shaped the day it was written. It derives the
   // version CI installs as its TEXT ORACLE native from the generated table's header and
   // REFUSES (exit 2) when it cannot, so the job fails instead of installing `@undefined`. It
@@ -741,8 +741,8 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'libexec/scc-merge.cjs',
     'libexec/target-update-check.cjs',
     'libexec/unpack.cjs',  // ADDED 2026-11-27: every archive read in process, refusing an entry outside its destination (new gate, born controlled by unpack-gates)
-    'scripts/build-graph.cjs',
-    'scripts/build-runner.cjs',
+    'scripts/build/build-graph.cjs',
+    'scripts/build/build-runner.cjs',
     'scripts/build-scratch.cjs',  // stageExecutable refuses directory destinations, born controlled
     'scripts/probe/carve-probe.mjs',
     'scripts/ci/fidelity-matrix-record.mjs',  // ADDED 2026-12-26: the rigs' matrix recorder ships the tree only through the checked tarball (born controlled by evidence-tarball-gates)
@@ -759,9 +759,9 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/lib/tool-result.cjs',
     'scripts/lib/macho-floor.cjs',  // ADDED 2026-11-20: the build-leg macOS floor gate's verdict (new gate, born controlled)
     'scripts/ci/netbsd-arm64-evidence.mjs',  // ADDED 2026-11-21: the driven-local evidence writer's tarball rule (no secrets off the box; new gate, born controlled)
-    'scripts/oracle-native-version.cjs',
-    'scripts/patch-hunks.cjs',  // ADDED 2026-12-14: refuses a hunk git apply would place by nearest match (the canonical-LE reader hunk landed in the writer); born controlled by patch-hunks-gates
-    'scripts/provision-bundle-inputs.cjs',  // ADDED 2026-12-27: refuses what npm left at another version or digest than txiki's lockfile pins (a Windows engine would bundle it); born controlled by bundle-inputs-pinned-gates
+    'scripts/build/oracle-native-version.cjs',
+    'scripts/build/patch-hunks.cjs',  // ADDED 2026-12-14: refuses a hunk git apply would place by nearest match (the canonical-LE reader hunk landed in the writer); born controlled by patch-hunks-gates
+    'scripts/build/provision-bundle-inputs.cjs',  // ADDED 2026-12-27: refuses what npm left at another version or digest than txiki's lockfile pins (a Windows engine would bundle it); born controlled by bundle-inputs-pinned-gates
     'scripts/runtime-patches.mjs',  // runtime-patches-gates checks ambiguous and missing pins
     'scripts/probe/record-provider.mjs',  // ADDED 2026-11-24: --verify refuses a recorded native that changed mid-job (a gate since it judged every instrument, not only stage-provider's; born controlled by record-provider-gates)
     'scripts/gen/render-build-graph.cjs',

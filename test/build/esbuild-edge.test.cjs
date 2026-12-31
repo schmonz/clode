@@ -421,11 +421,11 @@ test('build-tjs: the esbuild-input currency check is actually CALLED from --buil
 // Everything above is about esbuild: that it runs, that what it read is recorded, that a
 // later phase can prove the recording still matches. None of it notices that esbuild also
 // needs SOMETHING TO BUNDLE — txiki's own JS dependency tree (web-streams-polyfill, uuid,
-// getopts and the rest). scripts/bundle-inputs-gate.cjs
+// getopts and the rest). scripts/build/bundle-inputs-gate.cjs
 // is the refusal that names both inputs, and test/build/bundle-inputs-gate.test.cjs proves it
 // against fixtures. These two rows prove the parts a fixture cannot: that the real source
 // phase CALLS it, in the right place, and that the pin is one pin and not two.
-const { ESBUILD_PIN } = require('../../scripts/bundle-inputs-gate.cjs');
+const { ESBUILD_PIN } = require('../../scripts/build/bundle-inputs-gate.cjs');
 
 test('the esbuild pin is spelled the same in ensureEsbuild and in the input gate', () => {
   // ensureEsbuild keeps its own `const pin` INSIDE the function on purpose (this file
@@ -485,7 +485,7 @@ test('build-tjs: the bundle-input gate is CALLED in the source phase, before the
 // header) and already reads buildTjsSrc, so the row costs nothing here.
 //
 // WHAT IT GUARDS is the failure this repo has hit most: machinery that is perfectly
-// correct and never CALLED. scripts/provision-bundle-inputs.sh is what stops the refusal
+// correct and never CALLED. scripts/build/provision-bundle-inputs.sh is what stops the refusal
 // two rows up from being the end of the story on a node-free host.
 
 test('build-tjs CALLS the provisioner, in the source branch, immediately before the gate', () => {
@@ -519,7 +519,7 @@ test('build-tjs CALLS the provisioner, in the source branch, immediately before 
   assert.ok(callIdx < openerIdx,
     'provisionBundleInputs is called above the async continuation, so it must stay '
     + 'synchronous — see its header');
-  const { provisionBundleInputs } = require('../../scripts/provision-bundle-inputs.cjs');
+  const { provisionBundleInputs } = require('../../scripts/build/provision-bundle-inputs.cjs');
   assert.ok(provisionBundleInputs.constructor.name === 'Function',
     'provisionBundleInputs must not be async: it runs above the one async continuation this '
     + 'file has, and introducing an await here moves the boundary that '

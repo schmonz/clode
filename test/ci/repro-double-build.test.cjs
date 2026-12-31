@@ -21,8 +21,8 @@ const {
 const { countObjectsWrittenSince } = require('../lib/engine-build-harness.cjs');
 const { VERDICTS } = require('../lib/repro-verdicts.cjs');
 // The launcher's OWN reader, so this file cannot drift into testing a spelling
-// scripts/ccache-launcher.cjs does not recognise.
-const { ccacheOptedOut } = require('../../scripts/ccache-launcher.cjs');
+// scripts/build/ccache-launcher.cjs does not recognise.
+const { ccacheOptedOut } = require('../../scripts/build/ccache-launcher.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const RUNNER = path.join(__dirname, '..', 'lib', 'repro-double-build.cjs');
@@ -44,14 +44,14 @@ function legsByName() {
 // B is served entirely from the cache phase A warmed: neither phase re-runs the compiler,
 // the whole-binary compare passes trivially, and the verdict keeps reading `reproducible`
 // while checking almost nothing but the link. True on this developer box since
-// scripts/ccache-launcher.cjs's task 2 installed a real ccache, and newly reachable in CI
+// scripts/build/ccache-launcher.cjs's task 2 installed a real ccache, and newly reachable in CI
 // now that .github/actions/build-leg installs one on 27 of the 42 legs.
 
 test('the double build opts OUT of ccache, or it measures the cache instead of the compiler', () => {
   const env = doubleBuildEnv({ vendorParent: '/v', outDir: '/o', buildRoot: '/b' });
   assert.strictEqual(env.CLODE_TJS_CCACHE, '0',
     'without this, phase B is served from the cache phase A warmed and the compare is vacuous');
-  // The spelling has to be the one scripts/ccache-launcher.cjs actually reads, not a
+  // The spelling has to be the one scripts/build/ccache-launcher.cjs actually reads, not a
   // plausible-looking neighbour — ccacheOptedOut() tests for exactly '0'.
   assert.strictEqual(ccacheOptedOut(env), true,
     'the opt-out must be the value the launcher itself recognises');

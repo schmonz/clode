@@ -10,7 +10,7 @@
 //      `import 'web-streams-polyfill/polyfill'`), so they are build INPUTS, as much as any
 //      .c file.
 //
-// Both are put there by scripts/provision-bundle-inputs.cjs, just before this is asked. It throws
+// Both are put there by scripts/build/provision-bundle-inputs.cjs, just before this is asked. It throws
 // when it fails, so what reaches this refusal is a host it could do nothing for: CLODE_OFFLINE=1,
 // or a platform esbuild publishes no binary for.
 //

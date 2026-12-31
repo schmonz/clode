@@ -7,7 +7,7 @@
 // a refusal is an exception and `try { m = statSync(p).mtimeMs } catch {}` swallows it and takes
 // the wrong branch in silence. And some code has a deliberate fallback (rg-native's strerror), so
 // there is nothing to throw at all. The build host -- the LAST release's engine, which
-// scripts/bootstrap-engine.sh accepts on the build-host floor (scripts/engine-api-floor.cjs) -- is
+// scripts/build/bootstrap-engine.sh accepts on the build-host floor (scripts/build/engine-api-floor.cjs) -- is
 // exactly where both can happen, and .github/actions/build-leg sets this for the engine-phase steps
 // and fails the leg if the file is not empty. The tests' stale stand-in uses the same knob.
 //

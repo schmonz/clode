@@ -27,7 +27,7 @@ module.exports = { oracleNativeVersion };
 
 if (require.main === module) {
   try {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'libexec', 'unicode-text.cjs'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', '..', 'libexec', 'unicode-text.cjs'), 'utf8');
     process.stdout.write(oracleNativeVersion(src) + '\n');
   } catch (e) {
     process.stderr.write(`oracle-native-version: ${e.message}\n`);

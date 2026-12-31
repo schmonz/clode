@@ -19,7 +19,7 @@ const REPO = path.resolve(__dirname, '../..');
 const READ = /(?:process\.)?env(?:ironment)?\s*[.[]\s*["']?(CLODE_[A-Z0-9_]+)["']?\s*\]?/g;
 // SHELL READS THE SAME CORPUS, IN A SYNTAX THE ABOVE CANNOT SEE. `$CLODE_X` /
 // `${CLODE_X:-}` is a real read of the real environment, and scripts/ has shell files
-// doing it -- scripts/bootstrap-engine.sh (the whole node-free bootstrap resolver:
+// doing it -- scripts/build/bootstrap-engine.sh (the whole node-free bootstrap resolver:
 // CLODE_TJS, CLODE_TJS_OUT, CLODE_NODE, CLODE_CACHE, CLODE_STATE_ROOT, CLODE_SHA256,
 // CLODE_RELEASE_BASE and two of its own) and scripts/probe/m3-live-roundtrip.sh before it.
 // Until this was added, every one of those was INVISIBLE to the verdict gate: a

@@ -2,7 +2,7 @@
 # build.sh — the front door: a clean clone to a working `clode`, on a machine with no node.
 #
 # WHAT IT IS FOR. Everything this repo builds is declared in ONE place
-# (scripts/build-graph.cjs) and run from ONE place (scripts/build-runner.cjs). Neither of
+# (scripts/build/build-graph.cjs) and run from ONE place (scripts/build/build-runner.cjs). Neither of
 # those is a command a developer should have to assemble by hand, because assembling it by
 # hand means knowing which interpreter to use — and the whole point of this build is that
 # the machine may not have one. So this file selects the host interpreter,
@@ -17,11 +17,11 @@
 # checkout — the scratch bundle and the built binaries live there — and on a
 # case-insensitive filesystem (macOS's default, where this repo is developed) a file cannot
 # share that name. The suffix is not a style choice; it is the only spelling available. The
-# name is declared ONCE, in scripts/build-graph.cjs's ENTRY_REL, so the generated
+# name is declared ONCE, in scripts/build/build-graph.cjs's ENTRY_REL, so the generated
 # docs/build.md and the gate in test/build/build-graph.test.cjs quote the graph rather than each
 # keeping a copy of a filename.
 #
-# IT VALIDATES NOTHING. Not one argument is inspected here. scripts/build-runner.cjs already
+# IT VALIDATES NOTHING. Not one argument is inspected here. scripts/build/build-runner.cjs already
 # refuses an undeclared step id, an undeclared machine, and a selection that matches no step,
 # each with the reason and the list of what IS declared — and a second copy of that
 # validation, written in shell, is how the two answers start to disagree. This file's job is
@@ -30,7 +30,7 @@
 #
 # THE VERDICT LINE, and the failure mode it exists against. A build that quietly fell back
 # to node looks exactly like the node-free path working. So every run prints exactly one
-# greppable line before it hands off, in the shape scripts/build-tjs-boot.sh already uses:
+# greppable line before it hands off, in the shape scripts/build/build-tjs-boot.sh already uses:
 #
 #   build: engine=<tjs|node|none> target=<target> resolver-rc=<rc> args=<args> path=<path>
 #
@@ -57,9 +57,9 @@ set -eu
 
 case "$0" in */*) SELFDIR=${0%/*} ;; *) SELFDIR=. ;; esac
 REPO=$(CDPATH= cd -- "$SELFDIR" && pwd)
-RESOLVER=$REPO/scripts/bootstrap-engine.sh
+RESOLVER=$REPO/scripts/build/bootstrap-engine.sh
 LOADER=$REPO/libexec/node-shim/loader.cjs
-RUNNER=$REPO/scripts/build-runner.cjs
+RUNNER=$REPO/scripts/build/build-runner.cjs
 
 # The verdict line is a flat list of key=value pairs, so no value may contain a space:
 # `args=--only bundle.clode-main` would read as two fields to anything that splits on
@@ -113,7 +113,7 @@ case "$RC" in
     ;;
   *)
     verdict none -
-    printf '%s\n' "build.sh: scripts/bootstrap-engine.sh REFUSED (exit $RC); its reason is
+    printf '%s\n' "build.sh: scripts/build/bootstrap-engine.sh REFUSED (exit $RC); its reason is
   immediately above. A refusal is a finding — a bad digest, a hasher that cannot reproduce
   a known answer, an engine below HEAD's API floor — so this does NOT quietly fall back to
   node. Fix the finding, or set CLODE_TJS deliberately." >&2

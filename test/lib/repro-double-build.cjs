@@ -129,7 +129,7 @@ function assessPhaseWork({ label, objectCount, written, floor = WORK_FLOOR }) {
 // directory; this one relocates ALL THREE roots -- the vendored source tree, the output
 // directory and the build root -- between the two phases and requires byte-identical output
 // anyway. Measured RED on 2026-09-20 (47 of 372 objects, and the linked size moved), which
-// is what scripts/file-prefix-map.cjs exists to close.
+// is what scripts/build/file-prefix-map.cjs exists to close.
 //
 // ALL THREE, not two: the source tree's own absolute path reaches the objects through
 // __FILE__ and through debug info exactly as the build dir's does, and mapping two of the
@@ -161,7 +161,7 @@ const PERTURBATIONS = {
 // THE GATE THAT COULD NOT FAIL, and why CLODE_TJS_CCACHE=0 is here. This file's own header
 // names the property: "a cache that returns a different object than a fresh compile is the
 // one failure mode that matters". PATH and HOME are passed through to the child, so on any
-// box with ccache installed -- this developer box since scripts/ccache-launcher.cjs's task
+// box with ccache installed -- this developer box since scripts/build/ccache-launcher.cjs's task
 // 2, and now, potentially, a CI runner, since .github/actions/build-leg installs one --
 // scripts/build-tjs.cjs enables the launcher and phase B is served ENTIRELY from the cache
 // phase A warmed. Neither phase re-runs the compiler, the whole-binary compare passes

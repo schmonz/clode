@@ -1,5 +1,5 @@
 'use strict';
-// scripts/ccache-launcher.cjs — spec 4c3 task 1 ("wire it, optionally") and task 2
+// scripts/build/ccache-launcher.cjs — spec 4c3 task 1 ("wire it, optionally") and task 2
 // ("prove it helps, and prove it does not lie"). The property that matters most for
 // task 1's half is the NEGATIVE one: a leg that has never heard of the tool must build
 // EXACTLY as it did before this file existed — proven below against a PATH built to
@@ -16,7 +16,7 @@ const assert = require('node:assert');
 const {
   ccacheLauncher, applyCcacheArg, ccacheOptedOut,
   ccacheDecision, describeCcacheDecision, applyCcacheDecision, compilerFromCmakeArgs,
-} = require('../../scripts/ccache-launcher.cjs');
+} = require('../../scripts/build/ccache-launcher.cjs');
 const { findTool } = require('../../libexec/clode-hosttools.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 // Task 2's own requires -- a real build, a real cache, a real diff. Nothing above this
@@ -122,7 +122,7 @@ test('ccacheOptedOut reads exactly CLODE_TJS_CCACHE=0', () => {
 // ---- TASK 1: THE DECISION MUST BE VISIBLE (2026-09-19) ------------------------------
 //
 // WHY THIS EXISTS, and it is not hypothetical. The record above (and the comment block in
-// scripts/ccache-launcher.cjs) used to say "no runner image we use ships ccache, so the
+// scripts/build/ccache-launcher.cjs) used to say "no runner image we use ships ccache, so the
 // wiring is a fleet-wide no-op". That was FALSE. GitHub's windows-latest image ships one
 // at C:\Strawberry\c\bin\ccache.EXE -- Strawberry Perl bundles it -- and C:\Strawberry\c\bin
 // is on the PATH of the `tjs / leg (windows-amd64, windows-latest, ...)` engine-build job,
@@ -521,7 +521,7 @@ const compilerSignalGuard = defineGuard({
 guardTests(compilerSignalGuard);
 
 // Reading ONE entry back out of a real CMakeCache.txt. Test apparatus, not product code --
-// scripts/ar-determinism.cjs has its own cmakeCacheAr() for the shipped path, and the two must
+// scripts/build/ar-determinism.cjs has its own cmakeCacheAr() for the shipped path, and the two must
 // not become one import, because this file is deliberately forbidden from require()ing anything
 // that drags scripts/build-tjs.cjs in (see the header).
 //

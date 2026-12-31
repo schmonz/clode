@@ -87,8 +87,8 @@ test('it reads the INDEX mode, so a checkout that cannot carry the bit still ans
   assert.strictEqual(committedExecBit('plain.txt', d), false);
 
   // And the same question asked of THIS repo, whose wrappers are the real subjects.
-  assert.strictEqual(committedExecBit('scripts/bootstrap-engine.sh'), true);
-  assert.strictEqual(committedExecBit('scripts/build-tjs-boot.sh'), true);
+  assert.strictEqual(committedExecBit('scripts/build/bootstrap-engine.sh'), true);
+  assert.strictEqual(committedExecBit('scripts/build/build-tjs-boot.sh'), true);
   assert.strictEqual(committedExecBit('package.json'), false,
     'a plain file must answer false, or the function is a constant dressed as a check');
   fs.rmSync(d, { recursive: true, force: true });

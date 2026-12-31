@@ -515,7 +515,7 @@ class Socket extends EventEmitter {
   async _sendBytes(bytes) {
     // An engine without txiki-tls-write-all.patch takes ONE TLS record per write and drops the rest in silence
     // (an https POST of 16 KiB or more never finished: 2.1.330's Datadog flush timed out). On such an engine, cut
-    // the write into pieces every record holds, and say so in CLODE_ENGINE_FLOOR_LOG (scripts/engine-api-floor.cjs).
+    // the write into pieces every record holds, and say so in CLODE_ENGINE_FLOOR_LOG (scripts/build/engine-api-floor.cjs).
     if (this._cutTls && bytes.length > TLS_SAFE_WRITE) {
       require('../internal/engine-floor-log.cjs').engineFloorLog(
         `node-shim: this engine has no __tjs_tls_write_all (txiki-tls-write-all.patch); a ${bytes.length}-byte TLS write is cut into ${TLS_SAFE_WRITE}-byte pieces`);

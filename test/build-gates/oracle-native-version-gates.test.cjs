@@ -1,5 +1,5 @@
 'use strict';
-// The build gate inside `scripts/oracle-native-version.cjs`: the version CI installs as its
+// The build gate inside `scripts/build/oracle-native-version.cjs`: the version CI installs as its
 // TEXT ORACLE native (linux-x64-pty's "Install the TEXT ORACLE native" step), read from the
 // header libexec/unicode-text.cjs's generated table carries.
 //
@@ -24,11 +24,11 @@ const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { oracleNativeVersion } = require('../../scripts/oracle-native-version.cjs');
+const { oracleNativeVersion } = require('../../scripts/build/oracle-native-version.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const TABLE = path.join(REPO, 'libexec', 'unicode-text.cjs');
-const CLI = path.join(REPO, 'scripts', 'oracle-native-version.cjs');
+const CLI = path.join(REPO, 'scripts', 'build', 'oracle-native-version.cjs');
 
 function scan({ cases }) {
   const findings = [];

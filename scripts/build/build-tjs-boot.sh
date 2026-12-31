@@ -3,7 +3,7 @@
 #
 # WHAT IT IS FOR. `node scripts/build-tjs.cjs <flag>` is being replaced, call site by call
 # site, with the same build running under a tjs engine that predates it. Resolving that
-# engine is scripts/bootstrap-engine.sh's job. This file is the other half: it takes the
+# engine is scripts/build/bootstrap-engine.sh's job. This file is the other half: it takes the
 # resolver's answer and turns it into an invocation, ONCE, so three call sites in
 # .github/actions/build-leg/action.yml cannot drift into three subtly different spellings
 # of which only one is ever exercised.
@@ -35,7 +35,7 @@
 # no node", which is easiest to express honestly with a PATH that holds almost nothing.
 #
 # USAGE
-#   scripts/build-tjs-boot.sh <site> <build-tjs argument>...
+#   scripts/build/build-tjs-boot.sh <site> <build-tjs argument>...
 #     <site>  a short label naming the call site, for the log line above
 # EXIT
 #   the build's own status, or 1 (refused / nothing to run), or 2 (usage)
@@ -54,8 +54,8 @@ ARGS=
 for bb_a in "$@"; do ARGS="${ARGS:+$ARGS,}$bb_a"; done
 
 case "$0" in */*) SELFDIR=${0%/*} ;; *) SELFDIR=. ;; esac
-REPO=$(CDPATH= cd -- "$SELFDIR/.." && pwd)
-RESOLVER=$REPO/scripts/bootstrap-engine.sh
+REPO=$(CDPATH= cd -- "$SELFDIR/../.." && pwd)
+RESOLVER=$REPO/scripts/build/bootstrap-engine.sh
 LOADER=$REPO/libexec/node-shim/loader.cjs
 BUILD_TJS=$REPO/scripts/build-tjs.cjs
 
@@ -95,7 +95,7 @@ case "$RC" in
     ;;
   *)
     verdict none -
-    printf '%s\n' "build-tjs-boot: scripts/bootstrap-engine.sh REFUSED (exit $RC); its
+    printf '%s\n' "build-tjs-boot: scripts/build/bootstrap-engine.sh REFUSED (exit $RC); its
   reason is immediately above. A refusal is a finding — a bad digest, a hasher that
   cannot reproduce a known answer, an engine below HEAD's API floor — so this does NOT
   quietly fall back to node. Fix the finding, or set CLODE_TJS deliberately." >&2

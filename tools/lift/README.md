@@ -625,7 +625,7 @@ With a current checkout-built host engine in CLODE_TJS, run the
 following in a private build job. Set DEST to a fresh absolute path.
 
 ```sh
-node scripts/build-clode-main.mjs --private-lift >"$DEST.bundle-path"
+node scripts/build/build-clode-main.mjs --private-lift >"$DEST.bundle-path"
 bundle=$(tail -1 "$DEST.bundle-path")
 CLODE_MAIN_BUNDLE="$bundle/clode-main.bundle.cjs" \
   node scripts/stage0.mjs bootstrap --out "$DEST"

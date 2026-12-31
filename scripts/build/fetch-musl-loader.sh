@@ -1,6 +1,6 @@
 #!/bin/sh
 # Fetch the pinned musl loader (the ld-musl-x86_64.so.1 baude carries) and write it to FILE.
-#   sh scripts/fetch-musl-loader.sh FILE
+#   sh scripts/build/fetch-musl-loader.sh FILE
 # Sources are blink/PIN's `musl-loader` lines, tried in order: "musl-loader ORIGIN NAME SHA256 URL MEMBER", an
 # archive (.apk or .tar.gz) with its own sha256 and the tar member that is the loader. A source that cannot be
 # downloaded is skipped; one that downloads with the wrong sha256, lacks the member, or holds a loader whose sha256 is
@@ -11,13 +11,13 @@
 # Env: BLINK_PIN  another PIN file (tests).
 set -eu
 
-HERE=$(cd "$(dirname "$0")/.." && pwd)
+HERE=$(cd "$(dirname "$0")/../.." && pwd)
 DEST=${1:?usage: fetch-musl-loader.sh FILE}
 PIN=${BLINK_PIN:-$HERE/blink/PIN}
 
 die() { echo "build-blink: $*" >&2; exit 1; }
 
-# The tools scripts/bootstrap-engine.sh tries, in the same order, each read at the field it prints the digest in:
+# The tools scripts/build/bootstrap-engine.sh tries, in the same order, each read at the field it prints the digest in:
 # scripts/lib/sha256-field.sh holds both, with where each format was measured. FILE is under TMPDIR, whose words can be
 # 64 hex digits too, so the digest is read from its field, never searched for. A field that is not 64 lowercase hex
 # digits (a usage message, an escaped name) is no answer, and the next tool is tried.

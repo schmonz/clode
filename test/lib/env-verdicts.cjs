@@ -222,7 +222,7 @@ const VERDICTS = [
   // ---- host-tool note above and test/lib/env-indirect.cjs for why they were ----
   // ---- invisible to the inventory until 2026-09-13). ----
   { name: 'CLODE_SHA256', verdict: 'env-only',
-    because: 'points scripts/bootstrap-engine.sh (a shell script, so it cannot use the engine\'s '
+    because: 'points scripts/build/bootstrap-engine.sh (a shell script, so it cannot use the engine\'s '
       + 'native hash) at a sha256 tool when its probe chain finds none. Known-answer tested '
       + 'before it verifies anything, so a tool that is not a sha256 is refused. The JS side '
       + 'no longer reads it: clode-net.cjs hashes files natively (tjs:hashing / node:crypto). '
@@ -266,7 +266,7 @@ const VERDICTS = [
       + 'does not run on (macOS 10.9); same compile-option cluster as the rest of this list, '
       + 'for the same phase-4 reason.' },
   { name: 'CLODE_TJS_AR_DETERMINISM', verdict: 'phase4-engine',
-    because: 'read by scripts/ar-determinism.cjs (required from scripts/build-tjs.cjs) as the '
+    because: 'read by scripts/build/ar-determinism.cjs (required from scripts/build-tjs.cjs) as the '
       + '=0 opt-out for the deterministic-archive probe — the one that decides whether cmake '
       + 'gets `ar qcD` / `ranlib -D` archive rules or rides ZERO_AR_DATE instead. Same '
       + 'compile-option cluster as the rest of this list, for the same phase-4/cmake reason.' },
@@ -275,7 +275,7 @@ const VERDICTS = [
   { name: 'CLODE_TJS_BUILD', verdict: 'phase4-engine', because: 'scripts/build-tjs.cjs '
     + 'compile-option cluster; see the file header for the phase-4/cmake reason.' },
   { name: 'CLODE_TJS_CCACHE', verdict: 'phase4-engine',
-    because: 'read by scripts/ccache-launcher.cjs (required from scripts/build-tjs.cjs) as '
+    because: 'read by scripts/build/ccache-launcher.cjs (required from scripts/build-tjs.cjs) as '
       + 'the =0 opt-out for the compiler-launcher probe; same compile-option cluster as the '
       + 'rest of this list, for the same phase-4/cmake reason.' },
   { name: 'CLODE_TJS_CROSS_FILE', verdict: 'phase4-engine', because: 'scripts/build-tjs.cjs '
@@ -285,7 +285,7 @@ const VERDICTS = [
   { name: 'CLODE_TJS_FFI', verdict: 'phase4-engine', because: 'scripts/build-tjs.cjs '
     + 'compile-option cluster; see the file header for the phase-4/cmake reason.' },
   { name: 'CLODE_TJS_FILE_PREFIX_MAP', verdict: 'phase4-engine',
-    because: 'read by scripts/file-prefix-map.cjs (required from scripts/build-tjs.cjs) as '
+    because: 'read by scripts/build/file-prefix-map.cjs (required from scripts/build-tjs.cjs) as '
       + 'the =0 opt-out for BOTH halves of the build-path mapping — the compiler probe '
       + '(-ffile-prefix-map, or the older -fdebug-prefix-map/-fmacro-prefix-map pair) and '
       + "the linker one (-Wl,-oso_prefix, which strips ld64's debug-map paths). One knob "
@@ -340,13 +340,13 @@ const VERDICTS = [
       + "(so a CI release leg's dir can carry its deliberate floor/arch spelling). An "
       + 'output-location override for the release pipeline, not a change to what is inside '
       + 'the artifact.' },
-  // ---- scripts/bootstrap-engine.sh, the node-free engine resolver. These are the first
+  // ---- scripts/build/bootstrap-engine.sh, the node-free engine resolver. These are the first
   // ---- SHELL-read names this table has ever carried: test/lib/env-inventory.cjs was blind to
   // ---- `${CLODE_X}` until the resolver landed, so a shipped file's knobs were invisible
   // ---- to the one gate that exists to see them. Widening the inventory is what makes
   // ---- these classifiable at all; see that file's SH_READ comment.
   { name: 'CLODE_BOOTSTRAP_MANIFEST', verdict: 'env-only',
-    because: 'points scripts/bootstrap-engine.sh at a different pinned pack manifest than '
+    because: 'points scripts/build/bootstrap-engine.sh at a different pinned pack manifest than '
       + 'the one committed beside it (test fixtures; an offline mirror that re-pins). A '
       + 'LOCATION override for the resolver\'s own trust root, same shape as '
       + 'CLODE_SIGNALS_DIR — and it cannot smuggle a bad engine past anything, because the '
@@ -355,7 +355,7 @@ const VERDICTS = [
       + 'a `clode build` input: no clode verb reads it, and the resolver is DEV/CI tooling '
       + 'that runs BEFORE any clode exists on the machine.' },
   { name: 'CLODE_BOOTSTRAP_TARGET', verdict: 'env-only',
-    because: 'names which leg scripts/bootstrap-engine.sh is bootstrapping FOR, overriding '
+    because: 'names which leg scripts/build/bootstrap-engine.sh is bootstrapping FOR, overriding '
       + "the uname derivation — CI knows its leg from scripts/tjs-legs.mjs, which is the "
       + 'real source of truth, where uname is a guess. Env-only by the rule rather than by '
       + '"internal knob": it selects nothing about what gets BUILT, only which prebuilt '
@@ -363,7 +363,7 @@ const VERDICTS = [
       + 'identical either way. Same reasoning as CLODE_PROVIDER_BIN — the configuration of a '
       + 'tool that runs outside clode dispatch, not a knob for `clode --help` to document.' },
   { name: 'CLODE_BOOTSTRAP_HOST_TARGET', verdict: 'env-only',
-    because: 'tells scripts/bootstrap-engine.sh what THIS machine is, when uname cannot '
+    because: 'tells scripts/build/bootstrap-engine.sh what THIS machine is, when uname cannot '
       + 'spell it — `uname -s` says SunOS for three different legs (omnios, openindiana, '
       + 'solaris) and NetBSD/arm64 calls itself evbarm. Distinct from '
       + 'CLODE_BOOTSTRAP_TARGET, which says which SLICE to fetch and is deliberately '
@@ -372,7 +372,7 @@ const VERDICTS = [
       + 'Env-only for the same reason as CLODE_BOOTSTRAP_TARGET — it selects nothing '
       + 'about what gets BUILT, only which prebuilt interpreter runs the builder.' },
   { name: 'CLODE_SHA512', verdict: 'env-only',
-    because: 'points scripts/provision-bundle-inputs.sh at a sha512 tool when the chain it '
+    because: 'points scripts/build/provision-bundle-inputs.sh at a sha512 tool when the chain it '
       + 'probes (sha512sum / shasum -a 512 / openssl / cksum -a sha512 / digest -a sha512) '
       + 'finds none. Exactly CLODE_SHA256\'s shape one algorithm up, and with the same '
       + 'teeth: the override is KNOWN-ANSWER TESTED against a digest written in that script '
@@ -381,9 +381,9 @@ const VERDICTS = [
       + 'checks are the same bytes either way.' },
   { name: 'CLODE_OFFLINE', verdict: 'env-only',
     because: 'declares that this run may not reach the network, and is READ (not just set) '
-      + 'by the bundle-input provisioning path: scripts/provision-bundle-inputs.cjs skips provisioning and '
-      + 'lets scripts/bundle-inputs-gate.cjs refuse by name instead, and '
-      + 'scripts/provision-bundle-inputs.sh refuses a cache miss rather than fetching; '
+      + 'by the bundle-input provisioning path: scripts/build/provision-bundle-inputs.cjs skips provisioning and '
+      + 'lets scripts/build/bundle-inputs-gate.cjs refuse by name instead, and '
+      + 'scripts/build/provision-bundle-inputs.sh refuses a cache miss rather than fetching; '
       + 'scripts/gen/gen-unicode-data.cjs (CellSegmenter phase 3) likewise refuses a UCD cache '
       + 'miss with exit 3 instead of fetching, which test/shim/unicode-data-fresh.test.cjs reports '
       + 'as a skip naming the file. It '

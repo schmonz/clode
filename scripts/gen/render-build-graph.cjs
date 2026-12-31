@@ -1,5 +1,5 @@
 'use strict';
-// render-build-graph — the three views of the build, DRAWN FROM scripts/build-graph.cjs.
+// render-build-graph — the three views of the build, DRAWN FROM scripts/build/build-graph.cjs.
 //
 // WHY THIS EXISTS. docs/build.md is this repo's first tracked developer-facing page, and a
 // page about a build is exactly the artifact that rots: right on the day it is written and
@@ -35,7 +35,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const G = require('../build-graph.cjs');
+const G = require('../build/build-graph.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const PAGE_REL = 'docs/build.md';
@@ -43,7 +43,7 @@ const SELF_REL = 'scripts/gen/render-build-graph.cjs';
 // ONE spelling, and it is the graph's own: build-graph.cjs derives it from __filename, so a
 // rename moves the name in this page instead of leaving a literal here pointing nowhere.
 const GRAPH_REL = G.GRAPH_REL;
-const RUNNER_REL = 'scripts/build-runner.cjs';
+const RUNNER_REL = 'scripts/build/build-runner.cjs';
 
 // The tier whose legs the fleet view draws. The release tier is the whole fleet; `ci` is a
 // subset of it, and a page that documented the subset would under-report where the build
@@ -456,7 +456,7 @@ function nodeSection(list, ctx, out) {
     l.push('Native planning can run under tjs. Full builds can also use Node to check',
       'cached inputs and outputs before the steps run.', '');
     if (G.engineNodeOnWindows()) {
-      l.push('On Windows the engine phase needs Node as well. `scripts/build-tjs-boot.sh` is',
+      l.push('On Windows the engine phase needs Node as well. `scripts/build/build-tjs-boot.sh` is',
         'POSIX sh, so the engine steps fall back to `node scripts/build-tjs.cjs` there.',
         '');
     }
@@ -552,7 +552,7 @@ function renderAll(opts) {
   // tally, so the sentence below names them instead of counting them from memory.
   const movers = fleetTally(list, legTokens, TIER)
     .filter((row) => row.machines.length > 1).map((row) => row.id);
-  const runnerUsage = require('../build-runner.cjs').USAGE;
+  const runnerUsage = require('../build/build-runner.cjs').USAGE;
   const out = displayPath(ctx, path.resolve(ctx.repo, ctx.out));
   const winOut = renderContext({ target: WINDOWS_TARGET }).out;
   const here = entryPointPresent(ctx.repo);
@@ -599,7 +599,7 @@ function renderAll(opts) {
     '   the default engine path if Node is available. Next it looks for a',
     '   cached slice under `bootstrap/<tag>/<target>` in the clode cache. It can request a',
     '   byte range from the pinned GitHub release and check SHA-256 against',
-    '   `scripts/bootstrap-engine.manifest.json`. Only resolver status 3 (no slice)',
+    '   `scripts/build/bootstrap-engine.manifest.json`. Only resolver status 3 (no slice)',
     '   falls back to Node. Digest and API floor failures can stop the build.',
     '   Windows GitHub Actions uses Git Bash and selects Node before resolution',
     '   because the pinned Windows engine lacks exclusive file creation for the scratch probe.',

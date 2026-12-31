@@ -2,11 +2,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const graph = require('../scripts/build-graph.cjs');
+const graph = require('../scripts/build/build-graph.cjs');
 const fs = require('node:fs');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
-const runner = require('../scripts/build-runner.cjs');
+const runner = require('../scripts/build/build-runner.cjs');
 
 test('postject crosses the bundle → bootstrap edge as three required files', () => {
   const ctx = graph.defaultContext();
@@ -102,8 +102,8 @@ function repeatFixture(t) {
     return file;
   }
   for (const rel of [...graph.bundleSources({ repo: path.resolve(__dirname, '..') }),
-    'scripts/build-graph.cjs', 'scripts/build-runner.cjs', 'scripts/stage0.mjs',
-    'scripts/bootstrap-engine.sh', 'scripts/build-tjs-boot.sh', 'scripts/bootstrap-engine.manifest.json',
+    'scripts/build/build-graph.cjs', 'scripts/build/build-runner.cjs', 'scripts/stage0.mjs',
+    'scripts/build/bootstrap-engine.sh', 'scripts/build/build-tjs-boot.sh', 'scripts/build/bootstrap-engine.manifest.json',
     'scripts/build-scratch.cjs', 'scripts/canonical-name.cjs', 'scripts/lib/npm-cli.cjs',
     'scripts/engine-recipe.cjs', 'build.sh', '.tool-versions', 'UPSTREAM_PIN',
     'package.json', 'deps/claude/package.json', 'deps/claude/package-lock.json']) {

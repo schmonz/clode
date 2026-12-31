@@ -63,7 +63,7 @@ for (const [label, stdin] of [['the null device', os.devNull], ['a pipe', 'pipe'
 test('an engine without __tjs_guess_handle logs a character device it takes for a terminal, and a pipe not at all', (t) => {
   if (skipUnlessTjs(t)) return;
   // A stale engine only ever hosts the build, and no Windows leg builds on a bootstrap engine
-  // (scripts/engine-api-floor.cjs, __tjs_fs_sync.openFlags), so the fallback is unmeasured there and not judged.
+  // (scripts/build/engine-api-floor.cjs, __tjs_fs_sync.openFlags), so the fallback is unmeasured there and not judged.
   if (process.platform === 'win32') { t.skip('no Windows leg builds on a stale (bootstrap) engine'); return; }
   const dir = fs.mkdtempSync(path.join(root, 'stale-'));
   const prelude = fs.readFileSync(path.join(REPO, 'test', 'fixtures', 'stale-engine-prelude.js'), 'utf8');

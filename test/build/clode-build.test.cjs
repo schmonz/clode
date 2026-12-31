@@ -50,12 +50,12 @@ function runEntry(args, extraEnv) {
 // failure; without this they would all just trip the engine gate first, which
 // would say nothing about the thing each one is checking.
 // It must also ANSWER THE ENGINE API FLOOR PROBE (the capability gate added for spec
-// §7.2 asks the host engine, by running it, for the bindings scripts/engine-api-floor.cjs
+// §7.2 asks the host engine, by running it, for the bindings scripts/build/engine-api-floor.cjs
 // lists), and be executable, or every test below would meet that gate's deferral branch
 // instead of the engine path a real build takes. The token is imported, never spelled
 // here: a fixture with its own copy of the success token is a fixture that can drift
 // away from the thing it stands in for.
-const { OK_TOKEN } = require('../../scripts/engine-api-floor.cjs');
+const { OK_TOKEN } = require('../../scripts/build/engine-api-floor.cjs');
 const FAKE_TJS = `#!/bin/sh\n# clode-constants-abi:1\n`
   + `if [ "$1" = eval ]; then echo ${OK_TOKEN}; exit 0; fi\nexit 0\n`;
 const EXE = { mode: 0o755 };
@@ -469,7 +469,7 @@ test('timeoutScale: default 1, integer >= 1 honored, junk rejected', () => {
 // TWO SEPARATE AGENTS chased it as an upstream bug.
 //
 // So the same door asks the rest of the questions too, from the ONE list
-// (scripts/engine-api-floor.cjs) every other consumer already generates its
+// (scripts/build/engine-api-floor.cjs) every other consumer already generates its
 // check from.
 // An engine that RUNS, carries the constants ABI, and is missing moduleMeta --
 // i.e. exactly the shape that produced the 927-second failure.

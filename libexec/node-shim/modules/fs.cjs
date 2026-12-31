@@ -596,7 +596,7 @@ const STAT_TIMES = ['atime', 'mtime', 'ctime', 'birthtime'];
 // every engine build on the last release's engine die there (CI run 44443821699), though the whole
 // build -- measured on that engine -- reads `mode` and nothing else.
 // test/shim/node-shim-fs-engine-floor.test.cjs drives every field. The engine quaude SHIPS never takes
-// this path: scripts/engine-api-floor.cjs refuses it at build time (role 'runtime').
+// this path: scripts/build/engine-api-floor.cjs refuses it at build time (role 'runtime').
 const STALE_KEPT = new Set(['mode', 'size']);
 const hasIdentity = (raw) => typeof raw.ino === 'bigint';
 // A refusal only helps if it is seen, and the bundle (like any program) has catch-all callers that
@@ -1418,7 +1418,7 @@ function openDir(p, opts, withPath) {
 // lutime ones (retold). Until 2026-11-21 these started the ASYNC tjs.utime and returned, so a stat right
 // after one read the old times: the differential saw it under load (test/shim/node-shim-fs-utime-sync.test.cjs
 // now sees it in one tick). An engine without the sync calls is REFUSED, by name, never quietly async:
-// scripts/engine-api-floor.cjs refuses it at build time, and this refuses the call at run time.
+// scripts/build/engine-api-floor.cjs refuses it at build time, and this refuses the call at run time.
 function syncUtimeFloor(op) {
   if (typeof FSS[op] === 'function') return;
   const e = new Error(`node-shim: this engine has no synchronous ${op} (it predates txiki-sync-utime.patch), so `

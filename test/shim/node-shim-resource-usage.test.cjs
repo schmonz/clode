@@ -3,7 +3,7 @@
 // It did not exist, and 2.1.330's event-loop-stall sampler calls it: every agentic run on the Windows legs logged
 // "[event-loop-stall] process.resourceUsage() failed: not a function" (CI 44945260530). The engine now reports rusage
 // (txiki-rusage-global.patch, globalThis.__tjs_getrusage); an engine without it is refused by name
-// (scripts/engine-api-floor.cjs).
+// (scripts/build/engine-api-floor.cjs).
 //
 // The figures are this process's own, so they cannot equal node's value for value. What is compared: the same fields
 // in the same order, every one a non-negative integer, CPU time spent (a busy loop runs first), and maxRSS in the

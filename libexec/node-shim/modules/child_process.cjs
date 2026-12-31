@@ -671,7 +671,7 @@ function spawnSync(file, args = [], opts = {}, entry = 'child_process.spawnSync'
   //
   // REPLAY remains only for an engine that predates that, which pipes every slot: the captured bytes are written
   // to the parent's own fd after the child exits. Same bytes, not live, and a child writing more than maxBuffer to
-  // an "inherited" slot is killed there. scripts/engine-api-floor.cjs says why the build host may still be such an
+  // an "inherited" slot is killed there. scripts/build/engine-api-floor.cjs says why the build host may still be such an
   // engine; nothing shipped is (`__tjs_spawn_sync.stdio` is on the runtime floor).
   //
   // The RETURN shape matches node either way: a slot that was not a pipe reads back null.

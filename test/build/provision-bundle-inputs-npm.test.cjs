@@ -1,5 +1,5 @@
 'use strict';
-// scripts/provision-bundle-inputs.cjs, offline: what the source phase does with the provisioner's
+// scripts/build/provision-bundle-inputs.cjs, offline: what the source phase does with the provisioner's
 // answer, on both routes. What the script itself does is test/build/provision-bundle-inputs.test.cjs; a real
 // npm on the Windows route is test/runtimes/tjs/build-tjs-cold-provision.test.cjs.
 //
@@ -11,11 +11,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { provisionWithNpm, gitSh, npmFailure } = require('../../scripts/provision-bundle-inputs.cjs');
-const { esbuildStatus } = require('../../scripts/bundle-inputs-gate.cjs');
+const { provisionWithNpm, gitSh, npmFailure } = require('../../scripts/build/provision-bundle-inputs.cjs');
+const { esbuildStatus } = require('../../scripts/build/bundle-inputs-gate.cjs');
 const { findTool } = require('../../libexec/clode-hosttools.cjs');
 
-const MODULE = path.join(__dirname, '../..', 'scripts', 'provision-bundle-inputs.cjs');
+const MODULE = path.join(__dirname, '../..', 'scripts', 'build', 'provision-bundle-inputs.cjs');
 const ESB = `@esbuild/${process.platform}-${process.arch}`;
 const LOCKED = { [ESB]: '0.28.1', top: '1.0.0', inner: '1.0.0' };
 const digest = (pkg, version) => `sha512-${Buffer.from(`${pkg}@${version}`).toString('base64')}`;

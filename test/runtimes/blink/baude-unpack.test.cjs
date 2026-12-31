@@ -964,7 +964,7 @@ test('refuses a payload claude it cannot give a PT_INTERP', async (t) => {
 
 // The guest for creates-land-on-host: execve(argv[1], &argv[1], envp), else exit 127.
 // A guest shell: Alpine's busybox, pinned in blink/PIN (test-busybox lines) and fetched by
-// scripts/fetch-musl-loader.sh, the script that fetches the musl loader, over a PIN of those lines as musl-loader ones.
+// scripts/build/fetch-musl-loader.sh, the script that fetches the musl loader, over a PIN of those lines as musl-loader ones.
 // Dynamic, so it is run as `<musl loader> <busybox> sh -c ...`: its own PT_INTERP names /lib/ld-musl-x86_64.so.1,
 // which a glibc host has not got. Online (it downloads the 3.7 MB minirootfs).
 let busyboxPath = null;
@@ -977,7 +977,7 @@ function busybox() {
   assert.ok(pin.length >= 2, 'blink/PIN has test-busybox and test-busybox-file lines');
   fs.writeFileSync(path.join(d, 'PIN'), `${pin.join('\n')}\n`);
   const out = path.join(d, 'busybox');
-  const r = spawnSync('/bin/sh', [path.join(REPO, 'scripts', 'fetch-musl-loader.sh'), out],
+  const r = spawnSync('/bin/sh', [path.join(REPO, 'scripts', 'build', 'fetch-musl-loader.sh'), out],
     { encoding: 'utf8', env: { ...process.env, BLINK_PIN: path.join(d, 'PIN'), TMPDIR: d } });
   assert.strictEqual(r.status, 0, `fetching busybox: ${r.stderr}`);
   fs.chmodSync(out, 0o755);

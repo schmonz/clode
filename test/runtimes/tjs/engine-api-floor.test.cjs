@@ -1,5 +1,5 @@
 'use strict';
-// The engine API floor (scripts/engine-api-floor.cjs) and its three consumers.
+// The engine API floor (scripts/build/engine-api-floor.cjs) and its three consumers.
 //
 // WHAT WENT WRONG. patches/txiki-engine-module-meta.patch has a C half
 // (src/mod_engine.c) and a JS half (src/js/core/engine.js). The JS half reaches
@@ -27,30 +27,30 @@ const { defineGuard, guardTests } = require('../../guard.cjs');
 
 const repo = path.join(__dirname, '../../..');
 const read = (rel) => fs.readFileSync(path.join(repo, rel), 'utf8');
-const FLOOR_CJS = 'scripts/engine-api-floor.cjs';
+const FLOOR_CJS = 'scripts/build/engine-api-floor.cjs';
 const BAKE = 'ci/guest/ci-guest-bake.sh';
 const ACTION = '.github/actions/build-leg/action.yml';
 const BUILD_TJS = 'scripts/build-tjs.cjs';
 const CLODE_BUILD = 'libexec/clode-build.cjs';
-const BOOTSTRAP_SH = 'scripts/bootstrap-engine.sh';
+const BOOTSTRAP_SH = 'scripts/build/bootstrap-engine.sh';
 
 // EVERY SPELLING OF "somebody regenerates the bytecode here", because the INVOCATION keeps
 // moving and this rule must not move with it in either direction. What the rule below is
 // about is that SOMETHING regenerates before the guest tarball is made; WHO interprets
 // scripts/build-tjs.cjs is not its question. Matching only yesterday's spelling reads a
 // correct change as a dropped regen -- that happened on 2026-09-20, when the site flipped
-// onto scripts/build-tjs-boot.sh -- and dropping the rule, or widening it to "anything at
+// onto scripts/build/build-tjs-boot.sh -- and dropping the rule, or widening it to "anything at
 // all", would be the blind gate this whole file exists to prevent. So the list is CLOSED,
 // and each entry is a real idiom this repo uses:
 //   1. `node scripts/build-tjs.cjs --regen-only`             the original
-//   2. `scripts/build-tjs-boot.sh <site> --regen-only`       under a bootstrap engine
+//   2. `scripts/build/build-tjs-boot.sh <site> --regen-only`       under a bootstrap engine
 //   3. `./build.sh --only <id>` (or the runner directly)     naming the GRAPH step
 // The id in (3) and the entry point's filename are NOT written here. They are read out of
-// scripts/build-graph.cjs -- the id being that of the step whose run() carries
+// scripts/build/build-graph.cjs -- the id being that of the step whose run() carries
 // --regen-only, the filename being ENTRY_REL -- so renaming either moves this rule with it
 // instead of turning a rename into a gate that silently matches nothing.
 function regenSpellings(stepId, entryRel) {
-  const out = [/(node scripts\/build-tjs\.cjs|scripts\/build-tjs-boot\.sh \S+) --regen-only/];
+  const out = [/(node scripts\/build-tjs\.cjs|scripts\/build\/build-tjs-boot\.sh \S+) --regen-only/];
   if (stepId && entryRel) {
     const q = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     out.push(new RegExp(`(build-runner\\.cjs|${q(entryRel)}) [^\\n]*--only[= ]${q(stepId)}`));
@@ -59,9 +59,9 @@ function regenSpellings(stepId, entryRel) {
 }
 
 // The graph's own answer to "which step regenerates the bytecode", derived rather than
-// transcribed, for the reason scripts/build-graph.cjs gives about every other list in it.
+// transcribed, for the reason scripts/build/build-graph.cjs gives about every other list in it.
 function graphRegen() {
-  const G = require(path.join(repo, 'scripts/build-graph.cjs'));
+  const G = require(path.join(repo, 'scripts/build/build-graph.cjs'));
   const s = G.steps().find((st) => typeof st.run === 'function' && /--regen-only/.test(String(st.run)));
   return { regenStepId: s ? s.id : '', entryRel: G.ENTRY_REL };
 }
@@ -87,7 +87,7 @@ test('the floor names moduleMeta, and says which patch provides it', async () =>
   assert.match(id.from, /txiki-sync-stat-identity\.patch/);
 });
 
-// TWO ROLES (scripts/engine-api-floor.cjs's header): the engine quaude ships on ('runtime',
+// TWO ROLES (scripts/build/engine-api-floor.cjs's header): the engine quaude ships on ('runtime',
 // every entry) and an engine that only hosts the build ('build-host'). The split is only honest
 // if each entry SAYS which it is and an exemption carries its measured reason; an entry that
 // does not say is a finding, not a default.
@@ -247,7 +247,7 @@ function scanEngineFloorConsumers({ buildTjsSrc, actionYml, bakeSrc, clodeBuildS
   let examined = 0;
 
   examined++;
-  if (!/const \{ engineFloorCheckJs, OK_TOKEN \} = require\('\.\/engine-api-floor\.cjs'\);/.test(buildTjsSrc)) {
+  if (!/const \{ engineFloorCheckJs, OK_TOKEN \} = require\('\.\/build\/engine-api-floor\.cjs'\);/.test(buildTjsSrc)) {
     findings.push('build-tjs.cjs no longer requires its smoke check from engine-api-floor.cjs');
   }
   examined++;
@@ -260,7 +260,7 @@ function scanEngineFloorConsumers({ buildTjsSrc, actionYml, bakeSrc, clodeBuildS
   }
 
   examined++;
-  if (!/node scripts\/engine-api-floor\.cjs --emit-check > "\$RUNNER_TEMP\/engine-api-floor\.js"/.test(actionYml)) {
+  if (!/node scripts\/build\/engine-api-floor\.cjs --emit-check > "\$RUNNER_TEMP\/engine-api-floor\.js"/.test(actionYml)) {
     findings.push('build-leg host-exec smoke is no longer generated from the floor');
   }
   examined++;
@@ -281,7 +281,7 @@ function scanEngineFloorConsumers({ buildTjsSrc, actionYml, bakeSrc, clodeBuildS
   examined++;
   if (/typeof __tjs_spawn_sync/.test(bakeSrc)) findings.push('the bake is back to hand-writing its own engine sanity list');
   examined++;
-  if (!/node scripts\/engine-api-floor\.cjs --emit-check > \.matrix\/qemu-bake\/engine-api-floor\.js/.test(actionYml)) {
+  if (!/node scripts\/build\/engine-api-floor\.cjs --emit-check > \.matrix\/qemu-bake\/engine-api-floor\.js/.test(actionYml)) {
     findings.push('the runner no longer stages the generated floor check for the guest bake');
   }
 
@@ -323,7 +323,7 @@ function scanEngineFloorConsumers({ buildTjsSrc, actionYml, bakeSrc, clodeBuildS
   // the same terms as the other three, so it is guarded on exactly the same terms:
   // it must GENERATE its probe from the one list, never carry a second copy.
   examined++;
-  if (!/require\('\.\.\/scripts\/engine-api-floor\.cjs'\)/.test(clodeBuildSrc)) {
+  if (!/require\('\.\.\/scripts\/build\/engine-api-floor\.cjs'\)/.test(clodeBuildSrc)) {
     findings.push('clode build no longer gets its engine capability gate from engine-api-floor.cjs');
   }
   examined++;
@@ -347,7 +347,7 @@ function scanEngineFloorConsumers({ buildTjsSrc, actionYml, bakeSrc, clodeBuildS
   // the shipped engine quietly losing its floor.
   examined++;
   if (!/engine-api-floor\.cjs" --emit-check --role build-host >/.test(bootstrapSh)) {
-    findings.push('scripts/bootstrap-engine.sh no longer accepts on the BUILD-HOST floor -- held to the runtime one, '
+    findings.push('scripts/build/bootstrap-engine.sh no longer accepts on the BUILD-HOST floor -- held to the runtime one, '
       + 'the first engine patch after a release makes every leg red and "cut a release" circular (CI run 44443821699)');
   }
   examined++;
@@ -391,7 +391,7 @@ const consumersGuard = defineGuard({
     // The build back to no engine gate at all: the door with the hole in it.
     clodeBuildSrc: '// no engine capability gate here',
     // The bootstrap back on the runtime floor, and the build-host role leaked into a shipped check.
-    bootstrapSh: '"$REPO/scripts/engine-api-floor.cjs" --emit-check > "$TMP/floor.js"',
+    bootstrapSh: '"$REPO/scripts/build/engine-api-floor.cjs" --emit-check > "$TMP/floor.js"',
     // The graph's REAL answers, so the control's regen finding comes from the yaml having
     // no regen in any spelling -- not from the derivation having been fed a blank.
     ...graphRegen(),

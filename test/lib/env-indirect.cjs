@@ -159,7 +159,7 @@ const INDIRECT_SITES = [
       + 'at all.',
   },
   {
-    file: 'scripts/provision-bundle-inputs.cjs',
+    file: 'scripts/build/provision-bundle-inputs.cjs',
     reaches: KEY_AGNOSTIC,
     because: 'planned() reads `env[PATH]`, where PATH is whichever casing of that name the environment used, to '
       + 'put the directory of the sh it runs in front. Not a CLODE_* read.',

@@ -147,7 +147,7 @@ test('{path, ignore} entry: a write inside the ignored bundle corner is silent, 
   const watched = { path: dir, ignore: ['bundle'] };
   const before = G.snapshot([watched]);
 
-  // Stands in for scripts/build-clode-main.mjs:30, whose declared output dir is
+  // Stands in for scripts/build/build-clode-main.mjs:30, whose declared output dir is
   // build/bundle.
   fs.writeFileSync(path.join(bundle, 'clode-main.bundle.cjs'), 'yy');
   assert.deepStrictEqual(G.diffSnapshots(before, G.snapshot([watched])), [],

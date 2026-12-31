@@ -1139,7 +1139,7 @@ function osErrorText(e) {
   if (n === undefined && e && typeof e.errno === 'number' && e.errno !== 0) n = Math.abs(e.errno);
   const libc = n !== undefined && engineStrerror() ? sysErrorText(n) : null;
   if (libc) return `${libc} (os error ${n})`;
-  // An ENGINE (not node) without the binding: below the runtime floor (scripts/engine-api-floor.cjs).
+  // An ENGINE (not node) without the binding: below the runtime floor (scripts/build/engine-api-floor.cjs).
   // The fallback below still answers, so nothing throws; CLODE_ENGINE_FLOOR_LOG is how a gate hears it.
   if (n !== undefined && globalThis.__tjs_fs_sync && !engineStrerror()) {
     // node-shim's own writer (globalThis.__nodeShim, installed by its loader): an engine run always

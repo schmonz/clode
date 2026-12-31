@@ -1,5 +1,5 @@
 'use strict';
-// scripts/provision-bundle-inputs.sh, offline. The ONLINE half — a genuinely cold vendor
+// scripts/build/provision-bundle-inputs.sh, offline. The ONLINE half — a genuinely cold vendor
 // checkout completing --source-only with no npm and no node — is
 // test/runtimes/tjs/build-tjs-cold-provision.test.cjs; this file is everything that can be proven
 // against fixtures, which is the derivation, the refusals, and the two known-answer tests.
@@ -22,7 +22,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const REPO = path.join(__dirname, '../..');
-const SH = path.join(REPO, 'scripts', 'provision-bundle-inputs.sh');
+const SH = path.join(REPO, 'scripts', 'build', 'provision-bundle-inputs.sh');
 
 // Same wall as test/build/bootstrap-engine.test.cjs: spawnSync('/bin/sh', ...) on win32 resolves
 // to <drive>:\bin\sh and ENOENTs. Windows uses only this script's `--plan`, by the sh that comes
@@ -478,9 +478,9 @@ test('each host gets the esbuild for its processor, by whatever name its uname h
 // pinned txiki commit ever stopped declaring one of the packages the gate derives from its
 // own src/js/**, which is the one way this whole scheme can quietly stop working.
 test('the real pinned checkout can pin every package the gate derives from it', (t) => {
-  if (WIN) return t.skip('POSIX sh: scripts/provision-bundle-inputs.sh pins the bundle inputs, and no Windows leg runs it');
+  if (WIN) return t.skip('POSIX sh: scripts/build/provision-bundle-inputs.sh pins the bundle inputs, and no Windows leg runs it');
   const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
-  const { requiredPackages, ESBUILD_PIN } = require('../../scripts/bundle-inputs-gate.cjs');
+  const { requiredPackages, ESBUILD_PIN } = require('../../scripts/build/bundle-inputs-gate.cjs');
   const checkout = path.join(tjsVendorParentDir(), 'txiki.js');
   if (!fs.existsSync(path.join(checkout, 'pnpm-lock.yaml'))) {
     return t.skip(`no vendor checkout at ${checkout}, whose lockfile this row reads — run \`node scripts/build-tjs.cjs --source-only\` once`);
@@ -502,7 +502,7 @@ test('the real pinned checkout can pin every package the gate derives from it', 
     `the lockfile would provision a different esbuild than ${ESBUILD_PIN}:\n${esb}`);
 });
 
-// POSIX-sh compatibility, RUN rather than grepped. scripts/bootstrap-engine.sh's shape
+// POSIX-sh compatibility, RUN rather than grepped. scripts/build/bootstrap-engine.sh's shape
 // guard scans for a list of bashisms; this file's subject has the same audience (alpine
 // containers, minimal VM guests) and gets the behavioural version of that check, because
 // the failure being guarded against — a construct /bin/sh accepts here and dash does not —

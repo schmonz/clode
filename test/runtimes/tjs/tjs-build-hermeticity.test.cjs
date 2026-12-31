@@ -17,11 +17,11 @@ const { stripLineComments } = require('../../lib/source-scan.cjs');
 
 const repo = path.join(__dirname, '../../..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
-// PKG_MANAGER_ROOTS and the verdict functions moved to scripts/depscan-verdict.cjs
+// PKG_MANAGER_ROOTS and the verdict functions moved to scripts/build/depscan-verdict.cjs
 // (phase 4b) so the build and this suite run the SAME logic. The array literal
 // tests below read it THERE now, and assert build-tjs.cjs no longer keeps a
 // second copy — the drift that broke native NetBSD is what made it one list.
-const verdictSrc = fs.readFileSync(path.join(repo, 'scripts/depscan-verdict.cjs'), 'utf8');
+const verdictSrc = fs.readFileSync(path.join(repo, 'scripts/build/depscan-verdict.cjs'), 'utf8');
 
 // ---- HALF 1: CMAKE_IGNORE_PREFIX_PATH, native builds only -----------------
 
@@ -31,9 +31,9 @@ test('build-tjs: pushes CMAKE_IGNORE_PREFIX_PATH with every package-manager pref
   // the denylist test below), NOT "appears anywhere in the file" — a naive
   // whole-file search passes even if the array itself is emptied, because
   // the explanatory comments list all the prefixes in prose. See PROOF below.
-  // The literal lives in scripts/depscan-verdict.cjs as of phase 4b.
+  // The literal lives in scripts/build/depscan-verdict.cjs as of phase 4b.
   const constStart = verdictSrc.indexOf('const PKG_MANAGER_ROOTS = [');
-  assert.ok(constStart > -1, 'const PKG_MANAGER_ROOTS = [...] not found in scripts/depscan-verdict.cjs');
+  assert.ok(constStart > -1, 'const PKG_MANAGER_ROOTS = [...] not found in scripts/build/depscan-verdict.cjs');
   const constEnd = verdictSrc.indexOf('\n', constStart);
   const constLine = verdictSrc.slice(constStart, constEnd);
   for (const prefix of ['/opt/pkg', '/opt/homebrew', '/usr/local', '/opt/local', '/sw', '/usr/pkg']) {
@@ -49,7 +49,7 @@ test('build-tjs: pushes CMAKE_IGNORE_PREFIX_PATH with every package-manager pref
     'the CMAKE_IGNORE_PREFIX_PATH push must read PKG_MANAGER_ROOTS, not a separate hardcoded list');
   // ...and that it gets that constant by IMPORT, with no second copy of its own.
   assert.match(buildTjsSrc, /\{[^}]*PKG_MANAGER_ROOTS[^}]*\}\s*=\s*require\(['"]\.\/depscan-verdict\.cjs['"]\)/,
-    'build-tjs.cjs must import PKG_MANAGER_ROOTS from scripts/depscan-verdict.cjs');
+    'build-tjs.cjs must import PKG_MANAGER_ROOTS from scripts/build/depscan-verdict.cjs');
   assert.doesNotMatch(buildTjsSrc, /const PKG_MANAGER_ROOTS = \[/,
     'build-tjs.cjs must import the roots, not redefine them — one definition, or the cmake '
     + 'ignore-list and the denylist drift apart again');
@@ -251,7 +251,7 @@ function extractFunction(src, name) {
 // actually running the shipped function, not by re-describing its logic.
 //
 // The verdict functions are NOT stubbed: parseDepscan and hermeticityFindings
-// are required from scripts/depscan-verdict.cjs — the same module the build
+// are required from scripts/build/depscan-verdict.cjs — the same module the build
 // imports — so this harness exercises the real decision on real-shaped output.
 // `fs` IS INJECTED, and must stay injected. checkHermeticDeps appends its
 // per-leg verdict to $GITHUB_STEP_SUMMARY with fs.appendFileSync, and that
@@ -262,7 +262,7 @@ function extractFunction(src, name) {
 // the same "gate that cannot fail" this phase exists to abolish. Found while
 // wiring the failure-path summary line (reviewer Minor 13, 2026-09-17).
 function loadCheckHermeticDeps({ wantStatic, depscanOut, logs, onBuildDepscan }) {
-  const verdict = require(path.join(repo, 'scripts/depscan-verdict.cjs'));
+  const verdict = require(path.join(repo, 'scripts/build/depscan-verdict.cjs'));
   const consoleStub = {
     log: (...args) => logs.push(args.join(' ')),
     error: (...args) => logs.push(args.join(' ')),
@@ -485,7 +485,7 @@ test('local engine (if built): dynamic deps contain no package-manager paths', (
   // local engine. The remaining skips here are about the ENGINE being absent,
   // which is a real precondition, and they still say so.
   const { depscanExe } = require('../../lib/depscan-build.cjs');
-  const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require(path.join(repo, 'scripts/depscan-verdict.cjs'));
+  const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require(path.join(repo, 'scripts/build/depscan-verdict.cjs'));
   const out = execFileSync(depscanExe(), [enginePath], { encoding: 'utf8' });
   const findings = hermeticityFindings(parseDepscan(out), PKG_MANAGER_ROOTS);
   assert.deepStrictEqual(findings, [],

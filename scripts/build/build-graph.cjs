@@ -36,7 +36,7 @@
 //
 // COMMONJS, NO ESM SYNTAX, NO TOP-LEVEL await, NO import.meta -- this module must be
 // hostable by libexec/node-shim/loader.cjs under tjs, because the developer build resolves
-// a tjs through scripts/bootstrap-engine.sh and runs the graph under it. scripts/stage0.mjs
+// a tjs through scripts/build/bootstrap-engine.sh and runs the graph under it. scripts/stage0.mjs
 // is the cautionary case: `import.meta` outside Module goal is an EARLY parse error, so an
 // ESM graph could not load far enough to report its own failure. engine-recipe.cjs became
 // CommonJS on 2026-09-21 for exactly this reason, which is what made the ENGINE phase
@@ -49,16 +49,16 @@
 // build-tjs.cjs MUST NOT require this file. It is the program being bootstrapped, and a
 // require here would pull build-graph.cjs into engine-recipe.cjs's derived FILES and move
 // the recipe hash -- rebuilding all 42 legs. Same rule, same reason, as
-// scripts/build-tjs-boot.sh's.
+// scripts/build/build-tjs-boot.sh's.
 
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const platformTag = require('./platform-tag.cjs');
-const canonical = require('./canonical-name.cjs');
+const platformTag = require('../platform-tag.cjs');
+const canonical = require('../canonical-name.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..', '..');
 
 // The step that produces `clode` — the contract of `./build.sh` from a clean clone. The
 // engine is an interior node of this graph, not a target a developer names.
@@ -109,7 +109,7 @@ const RUNS_ON = ['host', 'container', 'guest', 'qemu-guest'];
 //             be refused when what was supposed to arrive did not.
 //
 // 'assume' is meaningless without a named step (there is no step whose needs could have
-// been satisfied elsewhere), and scripts/build-runner.cjs refuses that combination.
+// been satisfied elsewhere), and scripts/build/build-runner.cjs refuses that combination.
 const NEEDS = ['build', 'assume'];
 
 // ---- composing the single sources of truth --------------------------------------------
@@ -127,7 +127,7 @@ const NEEDS = ['build', 'assume'];
 let RECIPE_FILES = null;
 function recipeFiles() {
   if (RECIPE_FILES) return RECIPE_FILES.slice();
-  const er = require('./engine-recipe.cjs');
+  const er = require('../engine-recipe.cjs');
   RECIPE_FILES = er.expand(er.worktreeSource(REPO));
   return RECIPE_FILES.slice();
 }
@@ -153,7 +153,7 @@ function bundleOutputNamesFrom(src) {
   let m;
   while ((m = re.exec(src)) !== null) if (!out.includes(m[1])) out.push(m[1]);
   if (!out.length) {
-    throw new Error('build-graph: scripts/build-clode-main.mjs named no `path.join(OUT, '
+    throw new Error('build-graph: scripts/build/build-clode-main.mjs named no `path.join(OUT, '
       + "'*.bundle.cjs')` outputs — either it stopped being the source of truth for what "
       + 'the bundle step emits, or this derivation is reading the wrong shape. Fix one; do '
       + 'not hardcode the names here.');
@@ -164,8 +164,8 @@ function bundleOutputNamesFrom(src) {
 const BUNDLE_RECEIPT = 'bundle-inputs.json';
 function bundleOutputNames() {
   const bundles = bundleOutputNamesFrom(
-    fs.readFileSync(path.join(REPO, 'scripts', 'build-clode-main.mjs'), 'utf8'));
-  const { POSTJECT } = require('../libexec/clode-blobulate.cjs');
+    fs.readFileSync(path.join(REPO, 'scripts', 'build', 'build-clode-main.mjs'), 'utf8'));
+  const { POSTJECT } = require('../../libexec/clode-blobulate.cjs');
   return bundles.concat(BUNDLE_RECEIPT, Object.keys(POSTJECT).map((name) => 'postject/' + name));
 }
 
@@ -189,7 +189,7 @@ function bundleOutputPaths(ctx) {
 // to bake __CLODE_BAKED_ENGINE_RECIPE__, and the hand list had missed it on the day it was
 // written. That is the NODE_CONSTANTS shape exactly, and the third hand list in this tree
 // to rot. So every `path.join(REPO, ...)` in the emitter is the list now.
-const EMITTER_REL = 'scripts/build-clode-main.mjs';
+const EMITTER_REL = 'scripts/build/build-clode-main.mjs';
 
 // PURE, so a test can hand it a known-bad emitter: `isFile` and the output-directory set
 // are injected rather than probed. Two refusals, because the derivation can be wrong in two
@@ -257,7 +257,7 @@ function bundleInputs(ctx) {
 // bundle pair to source bytes and names, including all baked recipe inputs.
 // The receipt travels with the pair, never inside the shipped builder.
 function bundleSources(ctx) {
-  const { requireClosure } = require('./lib/evidence-inputs.cjs');
+  const { requireClosure } = require('../lib/evidence-inputs.cjs');
   const entries = ['libexec/clode-main.cjs', 'libexec/naude-entry.cjs'];
   return [...new Set([...bundleInputs(ctx), EMITTER_REL, 'scripts/lib/evidence-inputs.cjs',
     ...recipeFiles(), ...requireClosure(ctx.repo, entries)])];
@@ -298,7 +298,7 @@ function absAll(ctx, rels) {
 // A tier's legs by their OWN unique identity: the leg token. 42 of them at the release
 // tier, all distinct, which scripts/tjs-legs.mjs's own tests already pin.
 function legs(tier) {
-  const { legsFor } = require('./tjs-legs.mjs');
+  const { legsFor } = require('../tjs-legs.mjs');
   return legsFor(tier || 'release').map((l) => l.leg);
 }
 
@@ -330,9 +330,9 @@ function legsNamed(name, tier) {
   // Match the CLI's import.meta.url even when the shim's __dirname
   // retains a symlinked checkout path in argv[1].
   const rows = globalThis.tjs
-    ? JSON.parse(execFileSync('node', [fs.realpathSync(path.join(__dirname, 'tjs-legs.mjs')), selected],
+    ? JSON.parse(execFileSync('node', [fs.realpathSync(path.join(__dirname, '..', 'tjs-legs.mjs')), selected],
       { encoding: 'utf8' }))
-    : require('./tjs-legs.mjs').legsFor(selected);
+    : require('../tjs-legs.mjs').legsFor(selected);
   return rows.filter((l) => l.leg === name || canonical.targetName(l.leg) === name);
 }
 
@@ -494,7 +494,7 @@ function defaultContext(overrides) {
   });
   // The build-only toolchain (esbuild) the bundle step provisions for ITSELF. A THIRD
   // out-of-repo root, and it is here because it was a real UNDECLARED INPUT (final
-  // whole-branch review, finding 4): scripts/build-clode-main.mjs resolves
+  // whole-branch review, finding 4): scripts/build/build-clode-main.mjs resolves
   // toolchainDir(REPO) and requires esbuild from there, and because that path is not a
   // `path.join(REPO, ...)` it is invisible to emitterInputPaths — so the graph said
   // nothing about it and the artifacts view drew a picture that implied it was not there.
@@ -528,7 +528,7 @@ function defaultContext(overrides) {
 // Required lazily, like the two ESM sources: clode-build.cjs is the builder itself, and
 // merely loading the declaration must not drag it in.
 function bootstrapOut(out, target) {
-  const { resolveBuildOut } = require('../libexec/clode-build.cjs');
+  const { resolveBuildOut } = require('../../libexec/clode-build.cjs');
   return resolveBuildOut({ out, target, self: true, hostPlatform: process.platform });
 }
 
@@ -540,7 +540,7 @@ function ctxOf(ctx) {
 
 // THE ONE PLACE A STEP SHELLS OUT, and the exec it uses comes from the CONTEXT rather than
 // from this module's closure. That is what makes `execFileSyncFn` a real seam instead of a
-// knob: scripts/build-runner.cjs threads an injected exec through the same ctx every step's
+// knob: scripts/build/build-runner.cjs threads an injected exec through the same ctx every step's
 // inputs/outputs are resolved against, so a test can drive the DECLARED steps -- not just
 // synthetic fixtures -- without spawning cmake. Defaulting to the real execFileSync keeps
 // every existing caller unchanged, and test/build/build-graph.test.cjs pins BOTH directions,
@@ -566,7 +566,7 @@ function hostPlatform(ctx) {
   return (ctx && ctx.platform) || process.platform;
 }
 
-// The ONE way this repo runs scripts/build-tjs.cjs: scripts/build-tjs-boot.sh resolves an
+// The ONE way this repo runs scripts/build-tjs.cjs: scripts/build/build-tjs-boot.sh resolves an
 // engine (CLODE_TJS -> local -> cache -> a sha-verified slice of the published pack) and
 // runs the build UNDER it through HEAD's node-shim loader, printing one greppable
 // `build-tjs-engine: engine=<tjs|node|none>` verdict. Windows is the one call site that
@@ -576,7 +576,7 @@ function runBuildTjs(ctx, site, flags) {
   if (hostPlatform(ctx) === 'win32') {
     return sh(ctx, 'node', ['scripts/build-tjs.cjs'].concat(flags));
   }
-  return sh(ctx, path.join(ctx.repo, 'scripts', 'build-tjs-boot.sh'), [site].concat(flags));
+  return sh(ctx, path.join(ctx.repo, 'scripts', 'build', 'build-tjs-boot.sh'), [site].concat(flags));
 }
 
 // `node`, spelled as CI spells it, NOT process.execPath: under the shim process.execPath is
@@ -623,7 +623,7 @@ function nodeSteps(list) {
 }
 
 // The one step-shaped node dependency the derivation above CANNOT see, because it is not a
-// step's own decision: runBuildTjs sends the engine phase through scripts/build-tjs-boot.sh
+// step's own decision: runBuildTjs sends the engine phase through scripts/build/build-tjs-boot.sh
 // everywhere except win32, where it falls back to node. Derived from that function's source
 // for the same reason as nodeSteps -- so the page's Windows caveat disappears on its own if
 // the fallback ever does, rather than outliving it.
@@ -948,7 +948,7 @@ function nodeRouteFindings(inputs) {
         + 'the build has. nodeSteps() matches a DIRECT runNode call; this step gets there '
         + 'another way. Route it through runNode, or widen nodeSteps to see this route.');
     } else if (!direct.length && !guarded.length && reported.has(s.id)) {
-      findings.push(`nodeSteps() reports ${s.id}, but no route in scripts/build-graph.cjs's `
+      findings.push(`nodeSteps() reports ${s.id}, but no route in scripts/build/build-graph.cjs's `
         + 'own source reaches a node spawn from that step — either the spawn helpers moved '
         + 'out of the shape this reader parses (in which case every OTHER step\'s route is '
         + 'invisible too), or nodeSteps() is matching something that no longer runs node.');
@@ -964,7 +964,7 @@ function nodeRouteFindings(inputs) {
 // and compile deliberately share one: compile rewrites the bytecode arrays, and
 // both later steps write inside the source checkout. Validate their FINAL tree.
 function reusePaths(ctx) {
-  const { depsStore } = require('../libexec/clode-paths.cjs');
+  const { depsStore } = require('../../libexec/clode-paths.cjs');
   const under = (...rels) => absAll(ctx, rels);
   const outputs = (id) => stepById(id).outputs(ctx);
   const inputs = (id) => stepById(id).inputs(ctx);
@@ -974,10 +974,10 @@ function reusePaths(ctx) {
   const bundle = new Set(inputs('bundle.clode-main'));
   return {
     repo: ctx.repo, target: ctx.target,
-    common: under(ENTRY_REL, GRAPH_REL, 'scripts/build-runner.cjs', '.tool-versions', 'package.json'),
+    common: under(ENTRY_REL, GRAPH_REL, 'scripts/build/build-runner.cjs', '.tool-versions', 'package.json'),
     recipe: inputs('engine.source'),
-    engine: under('scripts/build-tjs-boot.sh', 'scripts/bootstrap-engine.sh',
-      'scripts/bootstrap-engine.manifest.json', 'scripts/build-scratch.cjs',
+    engine: under('scripts/build/build-tjs-boot.sh', 'scripts/build/bootstrap-engine.sh',
+      'scripts/build/bootstrap-engine.manifest.json', 'scripts/build-scratch.cjs',
       'scripts/canonical-name.cjs', 'libexec/node-shim', 'libexec/clode-hosttools.cjs',
       'libexec/path-lookup.cjs'),
     checkout: ctx.checkout,
@@ -997,8 +997,8 @@ const STEPS = [
     // Checkout at the PINS.md tag+sha, reset to pristine, the patch stack applied in its
     // documented order, the upstream source fixups, and the txiki JS bundles esbuilt --
     // the last of which needs esbuild and txiki's own dependency closure on disk, which
-    // scripts/provision-bundle-inputs.cjs puts there (with no npm and no node on POSIX), and which
-    // scripts/bundle-inputs-gate.cjs refuses the phase without. All of those are already
+    // scripts/build/provision-bundle-inputs.cjs puts there (with no npm and no node on POSIX), and which
+    // scripts/build/bundle-inputs-gate.cjs refuses the phase without. All of those are already
     // engine sources (they are in engine-recipe.cjs's FILES), so recipeFiles() covers them.
     id: 'engine.source',
     phase: 'engine',
@@ -1053,7 +1053,7 @@ const STEPS = [
     inputs: (ctx) => absAll(ctxOf(ctx), bundleSources(ctxOf(ctx))),
     outputs: (ctx) => bundleOutputPaths(ctxOf(ctx)),
     count: () => bundleOutputNames().length,
-    run: (ctx) => runNode(ctxOf(ctx), ['scripts/build-clode-main.mjs']),
+    run: (ctx) => runNode(ctxOf(ctx), ['scripts/build/build-clode-main.mjs']),
   },
   {
     // `clode bootstrap`: append the member archive + manifest + bootstrap to a copy of the
@@ -1336,10 +1336,10 @@ function evaluationFindings(records) {
 // engine-source list from, so a require here would put build-graph.cjs into
 // scripts/engine-recipe.cjs's FILES -- moving the recipe hash, invalidating the tjs build
 // cache, and rebuilding all 42 legs every time this declaration is edited. It is the same
-// rule, for the same reason, that scripts/build-tjs-boot.sh states about itself: the
+// rule, for the same reason, that scripts/build/build-tjs-boot.sh states about itself: the
 // program being bootstrapped may not require its own bootstrapper. Stated as a gate rather
 // than a comment because a comment has never stopped anyone adding a require.
-const FORBIDDEN_REQUIRE = /require\(\s*['"]\.\/build-graph\.cjs['"]\s*\)/;
+const FORBIDDEN_REQUIRE = /require\(\s*['"]\.\/(?:build\/)?build-graph\.cjs['"]\s*\)/;
 
 function recipeCouplingFindings(inputs) {
   const findings = [];
@@ -1349,8 +1349,8 @@ function recipeCouplingFindings(inputs) {
       + 'legs on every edit to a declaration that compiles nothing. Shell out to build-tjs.cjs '
       + 'from the graph, never the other way round.');
   }
-  if (inputs.recipeFiles.indexOf('scripts/build-graph.cjs') !== -1) {
-    findings.push('scripts/build-graph.cjs is inside the engine recipe file set — the recipe '
+  if (inputs.recipeFiles.indexOf('scripts/build/build-graph.cjs') !== -1) {
+    findings.push('scripts/build/build-graph.cjs is inside the engine recipe file set — the recipe '
       + 'hash now moves when this declaration is edited, so all 42 legs rebuild for a change '
       + 'that alters no engine source.');
   }

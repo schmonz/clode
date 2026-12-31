@@ -3,7 +3,7 @@
 // bundle-inputs-pinned-gates: the packages a source phase left in the vendor checkout are at the versions txiki's
 // lockfile pins, with no copies of their own nested inside (esbuild would bundle those). The case it exists for
 // (2026-12-27): npm cannot read a pnpm lockfile, and put @jridgewell/sourcemap-codec 1.6.0 where 1.5.5 is pinned, with
-// exit 0. The judge is the one that stops a Windows engine build, notAsPinned in scripts/provision-bundle-inputs.cjs.
+// exit 0. The judge is the one that stops a Windows engine build, notAsPinned in scripts/build/provision-bundle-inputs.cjs.
 //
 // NOT THE BYTES. That judge also compares digests, but npm is what records them, and no npm fills this checkout: the
 // digests laid here are the pins' own. The script checks each tarball as it unpacks it, and that npm's digests are
@@ -17,8 +17,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { requiredPackages } = require('../../scripts/bundle-inputs-gate.cjs');
-const { notAsPinned, planned } = require('../../scripts/provision-bundle-inputs.cjs');
+const { requiredPackages } = require('../../scripts/build/bundle-inputs-gate.cjs');
+const { notAsPinned, planned } = require('../../scripts/build/provision-bundle-inputs.cjs');
 
 // where the checkout is: used here, not judged here, so not required by the literal path that would claim a control for it
 const REPO = path.join(__dirname, '..', '..');

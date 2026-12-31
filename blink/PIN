@@ -6,7 +6,7 @@ musl-loader alpine musl-1.2.5-r13 359890bc7c4dc5fee7a85192de60a471c987e466476728
 musl-loader alpine alpine-minirootfs-3.22.7 57e364a241bab0699cd8a760c0fd7b270e9cbcbd3cee822cb2b07ca6d925c16c https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.7-x86_64.tar.gz ./lib/ld-musl-x86_64.so.1
 musl-loader-file ld-musl-x86_64.so.1 6600020aec4ea506e4310a4f48ce8a998e85885d90863bade0e7344dcb067552
 # musl-loader: musl 1.2.5-r13 from Alpine v3.22 (v3.21 carries r12, v3.23 carries r24), tried in order by
-#   scripts/fetch-musl-loader.sh. First the main/ apk, which Alpine deletes once v3.22 moves past r13; then the
+#   scripts/build/fetch-musl-loader.sh. First the main/ apk, which Alpine deletes once v3.22 moves past r13; then the
 #   3.22.7 minirootfs from releases/, which Alpine keeps (its lib/apk/db/installed says musl 1.2.5-r13, and its loader
 #   is byte-identical to the apk's: both 6600020a..., measured 2026-12-19; 3.22.6 carries r12, 1cc5c3f5...).
 #   musl-loader-file is the loader's own sha256, checked whichever source it came from.
@@ -14,6 +14,6 @@ musl-loader-file ld-musl-x86_64.so.1 6600020aec4ea506e4310a4f48ce8a998e85885d908
 test-busybox alpine alpine-minirootfs-3.22.7 57e364a241bab0699cd8a760c0fd7b270e9cbcbd3cee822cb2b07ca6d925c16c https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/x86_64/alpine-minirootfs-3.22.7-x86_64.tar.gz ./bin/busybox
 test-busybox-file busybox 6dcd5f0190e8f4b055c2823b3d97660704b97d70c60cd3d3cf9805922fde1302
 # test-busybox: a guest shell for test/runtimes/blink/baude-unpack.test.cjs (creates-land-on-host), never built in or shipped. The
-#   test fetches it with scripts/fetch-musl-loader.sh over these lines, renamed to musl-loader ones. Alpine's dynamic
+#   test fetches it with scripts/build/fetch-musl-loader.sh over these lines, renamed to musl-loader ones. Alpine's dynamic
 #   /bin/busybox (1.37.0, NEEDED libc.musl-x86_64.so.1 only) from the minirootfs pinned above, which releases/ keeps;
 #   busybox-static's apk is in main/ only, which drops it at the next revision. sha256 measured 2026-12-20.

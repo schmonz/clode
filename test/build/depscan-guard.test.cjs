@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests, checkControl, OK } = require('../guard.cjs');
-const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require('../../scripts/depscan-verdict.cjs');
+const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require('../../scripts/build/depscan-verdict.cjs');
 
 // ---- unit: the parser -------------------------------------------------------
 

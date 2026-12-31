@@ -9,7 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { compileFunction } from 'node:vm';
 import { createRequire } from 'node:module';
-import { assertHunksUnambiguous } from './patch-hunks.cjs';
+import { assertHunksUnambiguous } from './build/patch-hunks.cjs';
 
 const require = createRequire(import.meta.url);
 const repo = path.resolve(import.meta.dirname, '..');

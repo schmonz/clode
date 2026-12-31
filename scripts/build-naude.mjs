@@ -14,7 +14,7 @@
 //              node — Task 6 — or any other node can be used, and so the
 //              embed/blob-gen steps are unit-testable without a real build).
 //   --bundle   the pre-esbuilt SEA `main` (libexec/naude-entry.cjs, esbuilt by
-//              scripts/build-clode-main.mjs — Task 4). This script never
+//              scripts/build/build-clode-main.mjs — Task 4). This script never
 //              esbuilds it.
 //   --nmdir    a resolved node_modules to tar as the deps asset. This script
 //              never `npm ci`s it — the caller (a checkout's deps/claude, or
@@ -45,7 +45,7 @@ const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..'
 //   * BUNDLE_DIR (the esbuilt naude-entry.bundle.cjs, --bundle's default) —
 //     platform-INDEPENDENT pure JS, keyed by NOTHING (one unkeyed location
 //     shared with clode-main.bundle.cjs). This script no longer produces it
-//     (scripts/build-clode-main.mjs does — Task 4); it only reads it.
+//     (scripts/build/build-clode-main.mjs does — Task 4); it only reads it.
 //   * OUT (default location of the final naude binary) — keyed by the
 //     artifact name (artifactDir; CLODE_ASSET_NAME overrides it — see its
 //     comment). This is what buys "if it's in build/clode-*, it's shippable."
@@ -114,7 +114,7 @@ export function parseTargetOsArg(argv) {
 
 // --bundle <path>: the pre-esbuilt SEA `main`. OPTIONAL — defaults to the
 // checkout's unkeyed bundle location (BUNDLE_DIR), matching where
-// scripts/build-clode-main.mjs writes it.
+// scripts/build/build-clode-main.mjs writes it.
 export function parseBundleArg(argv) {
   const i = argv.indexOf('--bundle');
   return i >= 0 && argv[i + 1] ? path.resolve(argv[i + 1]) : path.join(BUNDLE_DIR, 'naude-entry.bundle.cjs');
@@ -661,7 +661,7 @@ async function main() {
 
   if (!fs.existsSync(bundle)) {
     console.error(`build-naude: --bundle not found: ${bundle}`);
-    console.error("Pre-build it with 'node scripts/build-clode-main.mjs' (esbuilds naude-entry.bundle.cjs");
+    console.error("Pre-build it with 'node scripts/build/build-clode-main.mjs' (esbuilds naude-entry.bundle.cjs");
     console.error('alongside clode-main.bundle.cjs) — this script no longer esbuilds it itself.');
     process.exit(1);
   }

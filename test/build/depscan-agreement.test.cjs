@@ -17,7 +17,7 @@ const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
 const { depscanExe } = require('../lib/depscan-build.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { parseDepscan } = require('../../scripts/depscan-verdict.cjs');
+const { parseDepscan } = require('../../scripts/build/depscan-verdict.cjs');
 
 function depsFromDepscan(file) {
   const r = spawnSync(depscanExe(), [file], { encoding: 'utf8' });

@@ -4,7 +4,7 @@
 //
 // npm 11.x blocks dependency install scripts unless package.json's allowScripts names the
 // package (`npm help install-scripts`), and only WARNS that it skipped them — `npm ci` still
-// exits 0. A full-suite run on 2026-11-22 hit it cold: scripts/build-clode-main.mjs copied
+// exits 0. A full-suite run on 2026-11-22 hit it cold: scripts/build/build-clode-main.mjs copied
 // deps/clode/package.json into an empty $TMPDIR toolchain dir, `npm ci` skipped esbuild's
 // postinstall ("not yet covered by allowScripts: esbuild@0.28.2"), and ensureToolchain died
 // with "esbuild does not load ... even after `npm ci` reported success". It passed alone only
@@ -76,7 +76,7 @@ test('deps-install-scripts-approved: a bare-name approval also covers it', () =>
 
 // Two independently pinned minifiers. Updating one needs a review of the
 // resulting bundles before either side can follow the other.
-const { ESBUILD_PIN } = require('../../scripts/bundle-inputs-gate.cjs');
+const { ESBUILD_PIN } = require('../../scripts/build/bundle-inputs-gate.cjs');
 const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
 
 guardTests(defineGuard({

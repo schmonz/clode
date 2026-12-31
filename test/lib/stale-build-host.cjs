@@ -1,5 +1,5 @@
 'use strict';
-// A STALE BUILD HOST: a stand-in for the engine scripts/bootstrap-engine.sh hands the build in
+// A STALE BUILD HOST: a stand-in for the engine scripts/build/bootstrap-engine.sh hands the build in
 // CI -- the LAST release's, which predates every engine patch since (today: stat identity and
 // strerror; test/fixtures/stale-engine-prelude.js has the measured shape). Built from a real,
 // current tjs so it needs no network and no old binary.

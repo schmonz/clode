@@ -4,7 +4,7 @@
 //
 //   node scripts/release/pin-refresh.cjs node      [version]   deps/clode/node-pin.json      from nodejs.org SHASUMS256.txt
 //   node scripts/release/pin-refresh.cjs rcodesign [version]   deps/clode/rcodesign-pin.json from each asset's .sha256 sidecar
-//   node scripts/release/pin-refresh.cjs cosmocc   [version]   scripts/cosmocc-pin.cjs       by hashing the release zip
+//   node scripts/release/pin-refresh.cjs cosmocc   [version]   scripts/build/cosmocc-pin.cjs       by hashing the release zip
 //
 // With no version, the pin's own (a Renovate PR has already moved it). WHY: Renovate moves a pin's version and cannot
 // move its checksums, so every engine-ingredient PR it opens is red at the fetch-verify step, whose refusal names the
@@ -17,7 +17,7 @@ const path = require('node:path');
 const REPO = path.resolve(__dirname, '..', '..');
 const NODE_PIN = path.join(REPO, 'deps/clode/node-pin.json');
 const RCODESIGN_PIN = path.join(REPO, 'deps/clode/rcodesign-pin.json');
-const COSMOCC_PIN = path.join(REPO, 'scripts/cosmocc-pin.cjs');
+const COSMOCC_PIN = path.join(REPO, 'scripts/build/cosmocc-pin.cjs');
 
 async function httpGet(url, as = 'text') {
   const r = await fetch(url);

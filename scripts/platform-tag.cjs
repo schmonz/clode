@@ -25,7 +25,7 @@
 //     through build-scratch.cjs's buildPath() instead of living under
 //     build/ in the checkout (formerly build/toolchain/<tag>/).
 //   * platform-INDEPENDENT bundles (clode-main.bundle.cjs,
-//     naude-entry.bundle.cjs — see scripts/build-clode-main.mjs and
+//     naude-entry.bundle.cjs — see scripts/build/build-clode-main.mjs and
 //     scripts/build-naude.mjs) are pure JS with no native/platform coupling
 //     at all, so they are keyed by NEITHER of the above: they live at
 //     build/bundle/, unkeyed (one copy, whichever host esbuilt it last).
@@ -192,7 +192,7 @@ function tjsVendorParentDir(env = process.env) {
   return path.join(env.TMPDIR || os.tmpdir(), 'clode-tjs-vendor');
 }
 
-// The VERSION file at the repo root — the same source scripts/build-clode-main.mjs's
+// The VERSION file at the repo root — the same source scripts/build/build-clode-main.mjs's
 // own repoVersion() reads (for the embedded __CLODE_BUNDLE_VERSION__ define).
 // Duplicated on purpose, not shared: build-clode-main.mjs already requires THIS
 // file, so the reverse (platform-tag.cjs requiring build-clode-main.mjs for a

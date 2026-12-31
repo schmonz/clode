@@ -119,7 +119,7 @@ test('obtainEngine: unsupported compression is refused', async () => {
 // This asks the same question where it can be answered exactly and where a wrong
 // answer costs someone something: at fetch, by the clode that is about to use it.
 // The manifest half was stamped in 4f86738; the clode half is baked by
-// scripts/build-clode-main.mjs (__CLODE_BAKED_ENGINE_RECIPE__).
+// scripts/build/build-clode-main.mjs (__CLODE_BAKED_ENGINE_RECIPE__).
 const RECIPE_A = 'a'.repeat(64);
 const RECIPE_B = 'b'.repeat(64);
 const recipeOpts = (extra) => ({
@@ -151,7 +151,7 @@ test('a missing recipe on either side is "cannot check", not a silent pass', asy
 });
 
 test('the built clode bakes its engine recipe, as it bakes its tjs pin', () => {
-  const src = fs.readFileSync(path.resolve(__dirname, '../../scripts/build-clode-main.mjs'), 'utf8');
+  const src = fs.readFileSync(path.resolve(__dirname, '../../scripts/build/build-clode-main.mjs'), 'utf8');
   assert.match(src, /__CLODE_BAKED_ENGINE_RECIPE__/,
     'a blobulated clode with no repo cannot compute its own recipe — it must be baked at build time');
   const blobulate = fs.readFileSync(path.resolve(__dirname, '../../libexec/clode-build.cjs'), 'utf8');

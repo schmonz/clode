@@ -93,29 +93,29 @@ const crypto = require('node:crypto');
 // CommonJS and cannot host an ESM entry at all, so the orchestration that
 // builds the engine had to stop needing Node to run. `require` is built in
 // here, so the createRequire this block used to need deletes itself.
-const { resetCheckoutToPristine } = require('./tjs-source-reset.cjs');
+const { resetCheckoutToPristine } = require('./build/tjs-source-reset.cjs');
 const { compareVersions } = require('../libexec/version-compare.cjs');
 // The JS-bundle step's two inputs, and the refusal that names both (see the call site in
 // the source phase below). A sibling, not inline, for the reason every other build decision
 // in this file is one: a test can hand it a known-bad tree without a 785MB checkout.
-const { bundleInputsRefusal } = require('./bundle-inputs-gate.cjs');
-const { provisionBundleInputs } = require('./provision-bundle-inputs.cjs');
-const { engineFloorCheckJs, OK_TOKEN } = require('./engine-api-floor.cjs');
-const { buildDepscan } = require('./build-depscan.cjs');
+const { bundleInputsRefusal } = require('./build/bundle-inputs-gate.cjs');
+const { provisionBundleInputs } = require('./build/provision-bundle-inputs.cjs');
+const { engineFloorCheckJs, OK_TOKEN } = require('./build/engine-api-floor.cjs');
+const { buildDepscan } = require('./build/build-depscan.cjs');
 const { ccacheDecision, describeCcacheDecision, applyCcacheDecision,
-  compilerFromCmakeArgs } = require('./ccache-launcher.cjs');
+  compilerFromCmakeArgs } = require('./build/ccache-launcher.cjs');
 const { SOURCE_SENTINEL, BUILD_SENTINEL, expandMappings, resolveCompiler: resolveCcForPrefixMap,
   filePrefixMapDecision, describeFilePrefixMapDecision, applyFilePrefixMapDecision,
   osoPrefixDecision, describeOsoPrefixDecision, applyOsoPrefixDecision,
-  ccCacheMismatchWarning, cmakeCacheCc } = require('./file-prefix-map.cjs');
+  ccCacheMismatchWarning, cmakeCacheCc } = require('./build/file-prefix-map.cjs');
 const { resolveArchivers, arDeterminismDecision, describeArDeterminismDecision,
   applyArDeterminismDecision, arCacheMismatchWarning,
-  cmakeCacheAr } = require('./ar-determinism.cjs');
+  cmakeCacheAr } = require('./build/ar-determinism.cjs');
 const { tjsDir: platformTjsDir, tjsVendorParentDir } = require('./platform-tag.cjs'); // tjsDir aliased: this file has its own `tjsDir` (the source build dir)
 // The hermeticity verdict, defined once in a CJS sibling so the build and the
 // test suite run the SAME decision logic (test/guard.cjs needs a pure scan()
 // it can feed a known-bad input; this file needs it on real depscan output).
-const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require('./depscan-verdict.cjs');
+const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require('./build/depscan-verdict.cjs');
 // __dirname is <repo>/scripts, so this is the same <repo> the URL form resolved to.
 const repo = path.resolve(__dirname, '..');
 const sourceOnly = process.argv.includes('--source-only');
@@ -276,7 +276,7 @@ if (cosmoTarget) {
 // it compares objects, not archives.
 //
 // So this line is now HALF of the answer, and it says which half. The other half is
-// scripts/ar-determinism.cjs, applied to cmakeArgs further down: it probes the archiver the
+// scripts/build/ar-determinism.cjs, applied to cmakeArgs further down: it probes the archiver the
 // build will actually run and, when that archiver takes the deterministic flag, teaches cmake
 // the `qcD` / `qD` / `ranlib -D` archive rules instead. One goal, one capability probe, no
 // platform branch.
@@ -403,9 +403,9 @@ async function provisionSimde(buildDir) {
 // here and so inflates through its DecompressionStream, not __tjs_zlib_sync (CI run 46018235655).
 // Cross-build-safe: only the cosmo target reaches here, and only in the build
 // phase. The pin and its ordered, sha-verified mirror list live in
-// scripts/cosmocc-pin.cjs (also the source of the CI cache key).
+// scripts/build/cosmocc-pin.cjs (also the source of the CI cache key).
 const { COSMOCC_VERSION, COSMOCC_SHA256, COSMOCC_ZIP, COSMOCC_MIRRORS, extractDirName: cosmoccExtractDirName,
-  fetchVerified: fetchCosmoccVerified } = require('./cosmocc-pin.cjs');
+  fetchVerified: fetchCosmoccVerified } = require('./build/cosmocc-pin.cjs');
 
 // cosmocc ships its OWN ar/ranlib (host ranlib can't index cosmo's fat archives —
 // see scripts/cosmo.toolchain.cmake). The zip may land them non-exec on some
@@ -490,9 +490,9 @@ function copyCosmoOverlay(libuvDir) {
   return files;
 }
 
-// Every patch is applied through here: its hunks are first held to scripts/patch-hunks.cjs (each must match where it
+// Every patch is applied through here: its hunks are first held to scripts/build/patch-hunks.cjs (each must match where it
 // says, or in exactly one place), so a bump that moves a file cannot slide a hunk into another function's look-alike.
-const { assertHunksUnambiguous } = require('./patch-hunks.cjs');
+const { assertHunksUnambiguous } = require('./build/patch-hunks.cjs');
 function gitApply(tree, patchFile) {
   assertHunksUnambiguous(patchFile, tree);
   run('git', ['-C', tree, 'apply', patchFile]);
@@ -3877,7 +3877,7 @@ if (buildOnly) {
   // txiki-fetch-proxy.patch calls into it. Applied BEFORE the fixups, whose lws
   // anchors (fixupLws*) it leaves alone.
   applyPatches(path.join(tjsDir, 'deps/libwebsockets'), 'lws-');
-  // THE JS BUNDLE STEP'S INPUTS, CHECKED UP FRONT (scripts/bundle-inputs-gate.cjs).
+  // THE JS BUNDLE STEP'S INPUTS, CHECKED UP FRONT (scripts/build/bundle-inputs-gate.cjs).
   //
   // Everything below this line is ~50 source fixups and then esbuildBundles, and until
   // this call existed a checkout that could not possibly bundle got all of that done to it
@@ -3897,7 +3897,7 @@ if (buildOnly) {
   // front" has to mean for a refusal to be worth reading.
   //
   // The line above it puts those inputs there, at the versions txiki's own lockfile pins, or
-  // throws (scripts/provision-bundle-inputs.cjs). What the gate then ends is the failure being
+  // throws (scripts/build/provision-bundle-inputs.cjs). What the gate then ends is the failure being
   // SILENT UNTIL COLD: a build that works only on a warm checkout, which is the "dev-box state
   // hides bugs" shape this tree keeps rediscovering.
   provisionBundleInputs({
@@ -4059,7 +4059,7 @@ function esbuildBundles(dir) {
   console.log(`esbuilt ${JS_BUNDLES.length + stdlib.length} plain-JS bundles for the BE regen path`);
 }
 // esbuild @ the txiki pin: CLODE_ESBUILD, or the one the source phase provisioned into the
-// checkout's own node_modules (scripts/provision-bundle-inputs.cjs, called far above, where
+// checkout's own node_modules (scripts/build/provision-bundle-inputs.cjs, called far above, where
 // bundle-inputs-gate.cjs has already refused a tree without one). It only LOOKS. It used to run
 // `npm install` when there was none, which was the last place the source phase needed Node, and
 // which filled the checkout with whatever versions of txiki's bundled packages npm liked, since npm
@@ -4409,7 +4409,7 @@ if (darwinPoll) {
 // ccache (spec 4c3, task 1 — "wire it, optionally"): a compiler launcher wraps whatever
 // CMAKE_C_COMPILER already resolved to (gcc, cl, or a cross toolchain file's compiler), it
 // does not replace it, so the probe runs on every leg, native or cross. Three outcomes, and
-// the asymmetry between them is load-bearing (see scripts/ccache-launcher.cjs): found ->
+// the asymmetry between them is load-bearing (see scripts/build/ccache-launcher.cjs): found ->
 // push the launcher; EXPLICIT CLODE_TJS_CCACHE=0 -> push an EMPTY value, because cmake
 // persists CMAKE_C_COMPILER_LAUNCHER in CMakeCache.txt and this script reuses build dirs, so
 // pushing nothing would leave yesterday's launcher in force; simply absent -> push NOTHING,
@@ -4436,7 +4436,7 @@ const ccache = ccacheDecision({ compiler: compilerFromCmakeArgs(cmakeArgs) });
 console.error(describeCcacheDecision(ccache));
 applyCcacheDecision(cmakeArgs, ccache);
 
-// Deterministic STATIC ARCHIVES (scripts/ar-determinism.cjs, whose header carries the
+// Deterministic STATIC ARCHIVES (scripts/build/ar-determinism.cjs, whose header carries the
 // measurement). Same shape as the ccache block directly above and for the same reason: decide
 // ONCE, LOG that decision on every build whichever way it went, then apply the object that was
 // logged. c2067a0's lesson was that an invisible build decision hides for an unknown number of
@@ -4503,7 +4503,7 @@ applyArDeterminismDecision(cmakeArgs, arDet);
 // /usr/pkg from this list "to be safe" — that reintroduces the exact gap
 // this comment documents.
 //
-// The list itself now lives in scripts/depscan-verdict.cjs (imported at the
+// The list itself now lives in scripts/build/depscan-verdict.cjs (imported at the
 // top of this file) because the post-build denylist moved there with the rest
 // of the verdict logic. It stays ONE definition for the same reason it became
 // one in the first place: two hand-maintained copies drifted, /usr/pkg went
@@ -4584,7 +4584,7 @@ function targetToken(forOutDir) {
 const buildDir = path.join(buildRoot, targetToken(outDir), 'build');
 fs.mkdirSync(buildDir, { recursive: true });
 
-// BUILD-PATH INDEPENDENCE (scripts/file-prefix-map.cjs, whose header carries the
+// BUILD-PATH INDEPENDENCE (scripts/build/file-prefix-map.cjs, whose header carries the
 // measurement). Same shape as the ccache and ar-determinism blocks above and for the same
 // reason: decide ONCE, LOG that decision on every build whichever way it went, then apply
 // the object that was logged.
@@ -4987,7 +4987,7 @@ try {
 //
 // The verdict itself — the DENYLIST of package-manager roots, and why it is a
 // denylist rather than an allowlist of system prefixes — lives in
-// scripts/depscan-verdict.cjs, imported at the top of this file. One
+// scripts/build/depscan-verdict.cjs, imported at the top of this file. One
 // definition, shared with the cmake ignore-list above and with the suite, so
 // the two halves cannot drift apart again.
 function checkHermeticDeps(enginePath) {
@@ -5098,7 +5098,7 @@ function checkHermeticDeps(enginePath) {
 // carry verification instead).
 if ((process.env.CLODE_TJS_SMOKE || 'on').toLowerCase() !== 'off') {
   const engine = installedEngine;
-  // The engine API floor, generated from scripts/engine-api-floor.cjs — the ONE
+  // The engine API floor, generated from scripts/build/engine-api-floor.cjs — the ONE
   // list of bindings a blobulated quaude cannot run without. It used to be an inline
   // `typeof __tjs_fs_sync === "object"` here, a second copy in build-leg's
   // host-exec smoke, and a third in ci-guest-bake.sh, none of which knew about

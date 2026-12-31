@@ -1,5 +1,5 @@
 'use strict';
-// build-blink-script.test.cjs — the shell logic of scripts/build-blink.sh and scripts/fetch-musl-loader.sh, without
+// build-blink-script.test.cjs — the shell logic of scripts/build-blink.sh and scripts/build/fetch-musl-loader.sh, without
 // building Blink: a fake `curl` serves archives made here, BLINK_PIN points at a PIN made here, and (for the signal
 // cases) a fake `patch` blocks so there is something to interrupt. The real build is blink-build.test.cjs's.
 //   - the musl loader comes from the first PIN source that downloads; a source that 404s is skipped, but a wrong
@@ -16,7 +16,7 @@ const { spawn, spawnSync } = require('node:child_process');
 
 const REPO = path.resolve(__dirname, '../../..');
 const BUILD = path.join(REPO, 'scripts', 'build-blink.sh');
-const FETCH = path.join(REPO, 'scripts', 'fetch-musl-loader.sh');
+const FETCH = path.join(REPO, 'scripts', 'build', 'fetch-musl-loader.sh');
 const NO_POSIX = process.platform === 'win32' ? 'POSIX sh scripts; Windows is plan 3' : false;
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');

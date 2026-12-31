@@ -43,7 +43,7 @@ test('rcodesign: the version moves in releaseBase and every asset name, each sha
 
 test('cosmocc: the zip is hashed, and only the version and sha lines of the module change', async (t) => {
   const f = path.join(tmp(t), 'cosmocc-pin.cjs');
-  const src = fs.readFileSync(path.join(__dirname, '../..', 'scripts', 'cosmocc-pin.cjs'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../..', 'scripts', 'build', 'cosmocc-pin.cjs'), 'utf8');
   fs.writeFileSync(f, src);
   const bytes = new TextEncoder().encode('a cosmocc zip');
   const want = require('node:crypto').createHash('sha256').update(bytes).digest('hex');

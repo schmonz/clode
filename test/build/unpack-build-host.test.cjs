@@ -1,5 +1,5 @@
 'use strict';
-// libexec/unpack.cjs ON THE BUILD HOST: the engine scripts/bootstrap-engine.sh hands the build (the pinned last
+// libexec/unpack.cjs ON THE BUILD HOST: the engine scripts/build/bootstrap-engine.sh hands the build (the pinned last
 // release's, v0.20260831.1 today), not the engine this checkout built.
 //
 // WHY THIS FILE EXISTS. 30bc91b8 moved every archive extraction in process, over node:zlib, which under tjs is
@@ -10,8 +10,8 @@
 // unpack picks its codec by what the engine has (node:zlib, or the WHATWG DecompressionStream), and this file holds it
 // to that on the engines a build actually runs on:
 //   * the REAL bootstrap engine, the pinned slice from the resolver's own cache (sha256-checked against
-//     scripts/bootstrap-engine.manifest.json), when this machine has it: the build-host floor
-//     (scripts/engine-api-floor.cjs --role build-host) passes on it, and a zip and a tar.gz extract through HEAD's
+//     scripts/build/bootstrap-engine.manifest.json), when this machine has it: the build-host floor
+//     (scripts/build/engine-api-floor.cjs --role build-host) passes on it, and a zip and a tar.gz extract through HEAD's
 //     node-shim loader to node's tree with an EMPTY CLODE_ENGINE_FLOOR_LOG (the log build-leg gates every engine phase
 //     on, so any binding the extraction reaches past the floor is a failure here, not only zlib's);
 //   * the stand-in for it (test/lib/stale-build-host.cjs: a current tjs with the bindings the last release lacks taken
@@ -31,18 +31,18 @@ const { userCacheDir } = require('../lib/suite-home.cjs');
 const { makeStaleHost } = require('../lib/stale-build-host.cjs');
 const { makeZip } = require('../lib/archive-fixtures.cjs');
 const { packTar } = require('../../scripts/tar-pack.cjs');
-const { OK_TOKEN, engineFloorCheckJs, floorFor } = require('../../scripts/engine-api-floor.cjs');
+const { OK_TOKEN, engineFloorCheckJs, floorFor } = require('../../scripts/build/engine-api-floor.cjs');
 const canon = require('../../scripts/canonical-name.cjs');
 const unpack = require('../../libexec/unpack.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const LOADER = path.join(REPO, 'libexec', 'node-shim', 'loader.cjs');
 const UNPACK = path.join(REPO, 'libexec', 'unpack.cjs');
-const MANIFEST = path.join(REPO, 'scripts', 'bootstrap-engine.manifest.json');
+const MANIFEST = path.join(REPO, 'scripts', 'build', 'bootstrap-engine.manifest.json');
 const tmp = (tag) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `clode-unpack-bh-${tag}-`)));
 
 // The pinned bootstrap engine, where the resolver caches it (<cache>/bootstrap/<tag>/<target>/tjs, step 3 of
-// scripts/bootstrap-engine.sh), checked as the resolver checks a cache hit. -> { engine } or { skip }.
+// scripts/build/bootstrap-engine.sh), checked as the resolver checks a cache hit. -> { engine } or { skip }.
 function bootstrapEngine() {
   const m = JSON.parse(fs.readFileSync(MANIFEST, 'utf8'));
   const os_ = process.platform === 'win32' ? 'windows' : process.platform;
@@ -52,7 +52,7 @@ function bootstrapEngine() {
   const engine = path.join(userCacheDir(), 'bootstrap', m.bootstrapTag, target, process.platform === 'win32' ? 'tjs.exe' : 'tjs');
   if (!fs.existsSync(engine)) {
     return { skip: `the pinned bootstrap engine (${m.bootstrapTag}, ${target}) is not in the resolver's cache at ${engine}, `
-      + 'and the suite is offline; fetch it once with `CLODE_TJS= CLODE_NODE=/nonexistent sh scripts/bootstrap-engine.sh` '
+      + 'and the suite is offline; fetch it once with `CLODE_TJS= CLODE_NODE=/nonexistent sh scripts/build/bootstrap-engine.sh` '
       + '(the stand-in row below still runs)' };
   }
   const got = crypto.createHash('sha256').update(fs.readFileSync(engine)).digest('hex');

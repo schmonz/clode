@@ -38,7 +38,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const R = require('../../scripts/gen/render-build-graph.cjs');
-const G = require('../../scripts/build-graph.cjs');
+const G = require('../../scripts/build/build-graph.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -102,7 +102,7 @@ test('commonJsParseError tells the CommonJS goal from the module goal', () => {
   assert.match(R.commonJsParseError('console.log(import.meta.url);\n'), /import\.meta/);
   // A file that merely MENTIONS import.meta in a comment is CommonJS, and a grep for
   // `import` would say otherwise. That is not hypothetical: the first cut of this
-  // derivation WAS a grep, and it classified scripts/build-graph.cjs as ESM on the strength
+  // derivation WAS a grep, and it classified scripts/build/build-graph.cjs as ESM on the strength
   // of a comment explaining import.meta. Hence a parse.
   assert.strictEqual(
     R.commonJsParseError('// import.meta is not used here\nmodule.exports = 1;\n'), null);
@@ -132,7 +132,7 @@ test('FLOOR: the steps still name entry points, and every one of them is ESM', (
 // FINDING 6 of the final whole-branch review. The section above is the best thing on the
 // page — derived, measured, and refusing to render a stale explanation — and it left out
 // that `./build.sh` also needs `npm` and, on a cold machine, the network:
-// scripts/build-clode-main.mjs runs npm into its own toolchain directory whenever esbuild
+// scripts/build/build-clode-main.mjs runs npm into its own toolchain directory whenever esbuild
 // does not already load from there. No false sentence, and a clean-clone developer behind a
 // firewall still gets the surprise the page promised to prevent. That is the page's OWN
 // stated failure mode ("THE PAGE MUST NOT BE TRUE BY OMISSION") arriving as a missing one.

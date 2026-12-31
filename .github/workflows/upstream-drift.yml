@@ -185,7 +185,7 @@ jobs:
           set -euo pipefail
           npm ci --prefix deps/claude 2>&1 | tail -3
           npm ci --prefix deps/clode 2>&1 | tail -3
-          TJS="$(scripts/bootstrap-engine.sh || true)"
+          TJS="$(scripts/build/bootstrap-engine.sh || true)"
           CLODE_PROVIDER_BIN="$PROV" CLODE_TJS="$TJS" node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
             test/fidelity/regexp-capture-census.test.cjs
 
@@ -219,7 +219,7 @@ jobs:
   # because of — so "we cannot build from newer" went 22 days and 27 versions without
   # anyone re-testing it. This is the engine-backed carve probe BACKLOG.md filed, built
   # once the "cannot be proven without a runner" premise stopped being true:
-  # scripts/bootstrap-engine.sh range-fetches a published engine slice in seconds, so a
+  # scripts/build/bootstrap-engine.sh range-fetches a published engine slice in seconds, so a
   # plain ubuntu runner can do the whole carve + merge + compile.
   #
   # HAIKU-PROBE DOCTRINE, one question over. It asserts the RECORDED outcome — the
@@ -260,12 +260,12 @@ jobs:
           echo "version=$(npm view @anthropic-ai/claude-code@next version 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
           echo "provider=$(node scripts/probe/find-provider.mjs 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
       # A PUBLISHED ENGINE SLICE, not a build. One range request out of the templates
-      # pack; scripts/bootstrap-engine.sh verifies the sha256 from the committed manifest
+      # pack; scripts/build/bootstrap-engine.sh verifies the sha256 from the committed manifest
       # AND makes the candidate print engine-api-floor's token before handing it over, so
       # a stale slice is refused here rather than mis-read downstream as a carve failure.
       - name: Resolve a tjs engine (a failure here is a skip, not a verdict)
         id: engine
-        run: echo "tjs=$(scripts/bootstrap-engine.sh || true)" >> "$GITHUB_OUTPUT"
+        run: echo "tjs=$(scripts/build/bootstrap-engine.sh || true)" >> "$GITHUB_OUTPUT"
       - name: Carve, merge and compile it — and compare against the recorded outcome
         run: |
           node scripts/probe/carve-probe.mjs \

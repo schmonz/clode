@@ -176,7 +176,7 @@ netbsd-arm64 release legs do (`.github/actions/build-leg`) and ran it with node 
 
 **Build (the leg's steps, on the host itself).** `./build.sh --only engine.source` (the leg runs this on its Linux
 runner), `npm ci --prefix deps/claude`, `./build.sh --only engine.compile --needs assume` under the bootstrap engine
-with WASM, mimalloc and FFI off (the leg's settings), `node scripts/build-clode-main.mjs` (the leg's runner step), then
+with WASM, mimalloc and FFI off (the leg's settings), `node scripts/build/build-clode-main.mjs` (the leg's runner step), then
 `CLODE_TJS=<engine> node scripts/stage0.mjs bootstrap --out ./<asset>`, whose own smoke runs `--version` and `--help`.
 How this differs from a release: the host is NetBSD 11.1 where the legs build on 10.1, and the source and bundle steps
 ran on the NetBSD host instead of the Linux runner (the bundle is JavaScript; docs/build.md: the source and bytecode
@@ -263,7 +263,7 @@ assume` both stopped within 1 s: the bootstrap pack's openbsd-amd64 engine (tag 
 v0.20260831.1) is built on 7.9, and ld.so on 8.0 will not load it: "ld.so: tjs: can't load library 'libc.so.103.0'"
 (8.0 has libc.so.104.0). The resolver refuses (exit 1), by design without a node fallback. Its message says the engine
 "could not run HEAD's node-shim loader to generate the engine API floor check"; the ld.so line under it is the cause.
-`node scripts/build-runner.cjs` (the leg's Windows spelling) goes through the same resolver and stops the same way, and
+`node scripts/build/build-runner.cjs` (the leg's Windows spelling) goes through the same resolver and stops the same way, and
 so does a bare `./build.sh` (the front door, no env). The released `clode-0.20261125.1-openbsd-7.9-amd64` (sha256
 39ad5f43a90025d05e9a46908f007afede8b413b54dfaae159ef36ce614c7d5d, `t2e6/released-7.9-on-8.0.txt`) prints the same
 ld.so line on 8.0 and is killed (rc 137): until a leg builds on 8.0, no released clode runs there. scripts/tjs-legs.mjs
@@ -274,9 +274,9 @@ with "can't load library libc.so")". That 7.6 probe is the comment's, not re-run
 other direction, a 7.9-built engine and clode refused on 8.0, is this section's measurement.
 
 **How it was built.** The two engine steps ran as `node scripts/build-tjs.cjs --source-only` (130 s) and
-`--build-only` (193 s): the graph steps' own build-tjs.cjs arguments, which is what scripts/build-tjs-boot.sh execs when
+`--build-only` (193 s): the graph steps' own build-tjs.cjs arguments, which is what scripts/build/build-tjs-boot.sh execs when
 the resolver reports no slice (engine=node). The rest as the leg: `npm ci --prefix deps/claude`, `node
-scripts/build-clode-main.mjs`, the leg's bare-engine spawn probe (`tjs-spawn-exit: {"exit_status":0,...}`), then
+scripts/build/build-clode-main.mjs`, the leg's bare-engine spawn probe (`tjs-spawn-exit: {"exit_status":0,...}`), then
 `CLODE_ASSET_NAME=clode-0.20261125.1-openbsd-8.0-amd64 CLODE_TJS=<engine> node scripts/stage0.mjs bootstrap`, whose
 smoke (`--version`, `--help`) passed. The name is scripts/canonical-name.cjs's with floor `uname -r` (8.0; the leg's
 floor is 7.9). Engine 7292768 bytes, sha256 51b8c2ac...095edd0e; shipped clode 27859933 bytes, sha256
@@ -3142,13 +3142,13 @@ or refusal joined to another log entry still fails.
 
 ### Private builder on Linux x64
 
-In the Linux test container, `sh scripts/bootstrap-engine.sh` resolved
+In the Linux test container, `sh scripts/build/bootstrap-engine.sh` resolved
 v0.20260831.1. Its shim lacked the UID needed by the private workspace
 check. After `sh build.sh --only engine.compile`, the new engine and
 Node produced identical exports using the same relocated tool. Keep
 the ownership check. The current engine is required for this experiment.
 
-`node scripts/build-clode-main.mjs --private-lift` produced a separate
+`node scripts/build/build-clode-main.mjs --private-lift` produced a separate
 bundle. Running its lift command under Node and under
 `tjs run libexec/node-shim/loader.cjs` with separate work directories
 reported one hit, three builds and zero pending in each. With CLODE_TJS
@@ -3391,7 +3391,7 @@ change went into the patch set.
 With the installed translators preceding the extended LEA test,
 `node --test test/runtimes/blink/lift-local.test.cjs` initially failed to find
 ld.lld in the Mac layout. It passed 6/6 after the installer change.
-I ran `node scripts/build-clode-main.mjs --private-lift` and
+I ran `node scripts/build/build-clode-main.mjs --private-lift` and
 `node scripts/stage0.mjs bootstrap --out "$DEST"` with the private
 bundle and checkout-built engine on Linux x64 and Intel OS X 10.9.
 

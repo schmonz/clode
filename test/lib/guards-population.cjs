@@ -281,7 +281,7 @@ const GUARD_EXCLUSIONS = [
   },
   {
     file: 'build-blink-script.test.cjs',
-    because: 'behavioural tests of scripts/build-blink.sh and scripts/fetch-musl-loader.sh over a PIN, archives and '
+    because: 'behavioural tests of scripts/build-blink.sh and scripts/build/fetch-musl-loader.sh over a PIN, archives and '
       + 'a fake curl the test writes itself: READS_ARTIFACT fires on the online case reading blink/PIN to run each '
       + 'real fallback source alone, and on reading back the loader the script wrote; the regular expressions check '
       + 'the scripts\' own messages. It searches the repo for no class of finding.',
@@ -307,7 +307,7 @@ const GUARD_EXCLUSIONS = [
     because: 'behavioural tests of Blink\'s baude payload unpacker over files the test builds itself: it assembles '
       + 'and links its guests, blobulates them into a temp baude and runs that. READS_ARTIFACT fires on reading back '
       + 'the baude it just wrote (to corrupt or truncate it) and the cached claude it unpacked (to read its PT_INTERP), '
-      + 'on the repo-rooted scripts/build-blink.sh and scripts/fetch-musl-loader.sh it runs, and on blink/PIN, read '
+      + 'on the repo-rooted scripts/build-blink.sh and scripts/build/fetch-musl-loader.sh it runs, and on blink/PIN, read '
       + 'for the pinned test busybox; the regular expressions check Blink\'s and baude\'s own stderr. It searches the '
       + 'repo for no class of finding.',
   },
@@ -328,7 +328,7 @@ const GUARD_EXCLUSIONS = [
   {
     file: 'pin-refresh.test.cjs',
     because: 'unit tests of scripts/release/pin-refresh.cjs\'s three refreshers over mkdtemp pin files with the network stubbed: '
-      + 'READS_ARTIFACT fires on copying scripts/cosmocc-pin.cjs as the INPUT the cosmocc refresher rewrites, and the '
+      + 'READS_ARTIFACT fires on copying scripts/build/cosmocc-pin.cjs as the INPUT the cosmocc refresher rewrites, and the '
       + 'regular expressions check what the refresher wrote; it searches the repo for no class of finding.',
   },
   {
@@ -1262,7 +1262,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // The two halves are in different functions and have nothing to do with each other,
   // which is the false-positive shape this list exists for. build-clode-main.mjs esbuilds
   // two bundles; it inspects no artifact and refuses no input.
-  { file: 'scripts/build-clode-main.mjs',
+  { file: 'scripts/build/build-clode-main.mjs',
     because: 'a build STEP that esbuilds two bundles: the verdict half matched '
       + "bakedTjsPin's pins.match(), a field extractor that returns '' when PINS.md does "
       + 'not match, and the refuse half matched ensureToolchain throwing when its own '

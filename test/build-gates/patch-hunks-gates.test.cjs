@@ -1,6 +1,6 @@
 'use strict';
 // forced-win32: spawn-injected: no test here spawns; it reads a committed patch and calls the pure parsePatch
-// patch-hunks-gates: the build gate over scripts/patch-hunks.cjs, which refuses a hunk git apply would place by
+// patch-hunks-gates: the build gate over scripts/build/patch-hunks.cjs, which refuses a hunk git apply would place by
 // nearest match. The case it exists for (2026-12-14): quickjs-ng-canonical-le-bytecode.patch's reader hunk had the
 // same 3-line context as the writer's loop, and after the quickjs-ng v0.17 bump git apply put it in the writer — the
 // writer swapped twice, the reader never, and a big-endian engine could not read one builtin (ci run 49448496119;
@@ -12,7 +12,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { parsePatch } = require('../../scripts/patch-hunks.cjs');
+const { parsePatch } = require('../../scripts/build/patch-hunks.cjs');
 
 const PATCH = path.join(__dirname, '..', '..', 'engine', 'patches', 'quickjs-ng-canonical-le-bytecode.patch');
 const WANT = [['JS_WriteFunctionBytecode', 1], ['JS_ReadFunctionBytecode', 1]];
@@ -32,7 +32,7 @@ guardTests(defineGuard({
     const findings = JSON.stringify(calls) === JSON.stringify(WANT) ? [] : [
       `the operand swap lands in ${JSON.stringify(calls)}, not once in the writer and once in the reader: in the writer `
       + 'twice it is dead on little-endian and fatal on big-endian (ci run 49448496119). Regenerate the patch '
-      + '(scripts/engine-patch-base.cjs) and let scripts/patch-hunks.cjs place it.'];
+      + '(scripts/build/engine-patch-base.cjs) and let scripts/build/patch-hunks.cjs place it.'];
     return { examined: calls.length, findings };
   },
   control() {

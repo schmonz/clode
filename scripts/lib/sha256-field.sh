@@ -1,5 +1,5 @@
-# sha256-field.sh — sourced (`. scripts/lib/sha256-field.sh`), never run: the sha256 tools scripts/bootstrap-engine.sh
-# and scripts/fetch-musl-loader.sh try, in order, and where each prints its digest. POSIX sh, and pure shell: no
+# sha256-field.sh — sourced (`. scripts/lib/sha256-field.sh`), never run: the sha256 tools scripts/build/bootstrap-engine.sh
+# and scripts/build/fetch-musl-loader.sh try, in order, and where each prints its digest. POSIX sh, and pure shell: no
 # awk, grep or tr, because bootstrap-engine.sh runs where those are the legacy ones (Solaris /usr/bin, see there).
 #
 # SHA256_HASHERS: one entry per line, "FIELD COMMAND...": the command is run as `COMMAND FILE`, and FIELD says which

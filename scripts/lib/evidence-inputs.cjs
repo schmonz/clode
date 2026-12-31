@@ -28,7 +28,7 @@ const QUAUDE_INPUTS = ['libexec', 'scripts/stage0.mjs', 'scripts/merge-step.mjs'
 const SUBJECT_INPUTS = {
   quaude: QUAUDE_INPUTS,
   // its entry (libexec/naude-entry.cjs, bundled by build-clode-main), its assembler and what that runs, and the Node inside it
-  naude: [...QUAUDE_INPUTS, 'scripts/build-clode-main.mjs', 'scripts/build-naude.mjs', 'scripts/sea-sign.cjs', 'deps/clode/node-pin.json'],
+  naude: [...QUAUDE_INPUTS, 'scripts/build/build-clode-main.mjs', 'scripts/build-naude.mjs', 'scripts/sea-sign.cjs', 'deps/clode/node-pin.json'],
 };
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
 

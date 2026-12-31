@@ -1,5 +1,5 @@
 'use strict';
-// The build graph's SHAPE rules (scripts/build-graph.cjs).
+// The build graph's SHAPE rules (scripts/build/build-graph.cjs).
 //
 // WHY THE RULES LIVE IN THE MODULE, NOT IN THESE TEST BODIES. BACKLOG.md's "name the
 // steps, show how done we are" item names the disease this graph exists to cure -- "a
@@ -20,7 +20,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { shTest, committedExecBit } = require('../lib/posix-host.cjs');
 const { tjsPath } = require('../lib/node-shim-helper.cjs');
-const G = require('../../scripts/build-graph.cjs');
+const G = require('../../scripts/build/build-graph.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 
@@ -238,7 +238,7 @@ test('the bundle step derives its repo inputs from the emitter, including the on
 // THE CONSTRAINT THAT MAKES A NODE-FREE `./build.sh` POSSIBLE, proven by running it rather
 // than by reading the file for `import`. The graph has to be loadable by
 // libexec/node-shim/loader.cjs under tjs -- CommonJS, no top-level await, no import.meta --
-// because the developer entry point resolves an engine through scripts/bootstrap-engine.sh
+// because the developer entry point resolves an engine through scripts/build/bootstrap-engine.sh
 // and runs the graph under it, on machines with no node at all. scripts/stage0.mjs is the
 // cautionary case this pins: `import.meta` outside Module goal is an EARLY parse error, so
 // an ESM graph could not even load far enough to report its own failure. A lint for ESM
@@ -259,7 +259,7 @@ test('the graph loads and answers under tjs, through the node-shim loader', (t) 
   // emitter. A probe that only touched orderedSteps() would prove the file parses and
   // nothing about what happens when the graph is actually asked something.
   fs.writeFileSync(probe,
-    `const G = require(${JSON.stringify(path.join(REPO, 'scripts', 'build-graph.cjs'))});\n`
+    `const G = require(${JSON.stringify(path.join(REPO, 'scripts', 'build', 'build-graph.cjs'))});\n`
     + 'const ctx = G.defaultContext();\n'
     + 'console.log(G.ROOT_ID + " " + G.orderedSteps().map((s) => s.id).join(","));\n'
     + 'console.log(ctx.out);\n'
@@ -388,8 +388,8 @@ const recipeCouplingGuard = defineGuard({
     examined: 1 + inputs.recipeFiles.length,
   }),
   control: () => ({
-    buildTjsSource: "'use strict';\nconst { steps } = require('./build-graph.cjs');\n",
-    recipeFiles: ['scripts/build-tjs.cjs', 'scripts/build-graph.cjs'],
+    buildTjsSource: "'use strict';\nconst { steps } = require('./build/build-graph.cjs');\n",
+    recipeFiles: ['scripts/build-tjs.cjs', 'scripts/build/build-graph.cjs'],
   }),
   floor: 2,
 });
@@ -401,7 +401,7 @@ guardTests(orphanGuard);
 guardTests(evaluationGuard);
 guardTests(recipeCouplingGuard);
 
-// ---- the runner (scripts/build-runner.cjs) ----------------------------------------------
+// ---- the runner (scripts/build/build-runner.cjs) ----------------------------------------------
 //
 // Task 2: running the build FROM the declaration, checking every step's declared boundary.
 // The declaration above says what each step consumes and produces; these say that a run
@@ -410,7 +410,7 @@ guardTests(recipeCouplingGuard);
 // control-first contract test/guard.cjs imposes on the file scanners, applied to a runtime
 // refusal: a boundary check nobody has watched fire is not a check.
 
-const R = require('../../scripts/build-runner.cjs');
+const R = require('../../scripts/build/build-runner.cjs');
 
 // The fixtures. Deliberately minimal steps, not real ones: a control's job is to contain
 // the ONE violation its rule claims to detect.
@@ -651,7 +651,7 @@ test('every step can say what its inputs and outputs are with NOTHING on PATH', 
     + '`${s.id} ${s.inputs(ctx).length} ${s.outputs(ctx).length}`);\n'
     + 'process.stdout.write(out.join("\\n"));\n';
   const r = spawnSync(process.execPath,
-    ['-e', probe, path.join(REPO, 'scripts', 'build-graph.cjs'), JSON.stringify(plain)],
+    ['-e', probe, path.join(REPO, 'scripts', 'build', 'build-graph.cjs'), JSON.stringify(plain)],
     { encoding: 'utf8', cwd: REPO, env: { ...process.env, PATH: emptyDir } });
   fs.rmSync(emptyDir, { recursive: true, force: true });
   assert.strictEqual(r.status, 0, 'resolving a declared boundary needed a program on PATH:\n'
@@ -701,8 +701,8 @@ const REAL_RELEASE = os.release;
 os.release = () => '';                       // the guest condition, verbatim
 const platformTag = require(${JSON.stringify(path.join(REPO, 'scripts', 'platform-tag.cjs'))});
 const canonical = require(${JSON.stringify(path.join(REPO, 'scripts', 'canonical-name.cjs'))});
-const G = require(${JSON.stringify(path.join(REPO, 'scripts', 'build-graph.cjs'))});
-const { runGraph } = require(${JSON.stringify(path.join(REPO, 'scripts', 'build-runner.cjs'))});
+const G = require(${JSON.stringify(path.join(REPO, 'scripts', 'build', 'build-graph.cjs'))});
+const { runGraph } = require(${JSON.stringify(path.join(REPO, 'scripts', 'build', 'build-runner.cjs'))});
 const REFUSAL = 'os.release() is empty';
 const as = (p) => Object.defineProperty(process, 'platform', { value: p, configurable: true });
 const here = REAL_RELEASE.call(os) ? process.platform : null;
@@ -908,7 +908,7 @@ test('a failed run still records the steps that ran, and names the one that did 
 
 // ---- `provisions`: the input a step fills for itself (final review, finding 4) ----------
 //
-// scripts/build-clode-main.mjs requires esbuild out of toolchainDir(REPO) and installs it
+// scripts/build/build-clode-main.mjs requires esbuild out of toolchainDir(REPO) and installs it
 // there itself. That directory is out-of-repo, so emitterInputPaths (which reads
 // `path.join(REPO, ...)`) cannot see it and the graph said NOTHING about it — an undeclared
 // input in the branch whose artifacts view exists to surface undeclared inputs. It is
@@ -989,7 +989,7 @@ test('the toolchain directory names the node major that RUNS the step, not the p
   assert.strictEqual(platformTag({ nodeVersion: m[1] }), platformTag(),
     `the graph planned under tjs declares \`${platformTag({ nodeVersion: m[1] })}\` as the `
     + `build-only toolchain directory (the shim hardcodes node ${m[1]} at ${shimRel}), while `
-    + `scripts/build-clode-main.mjs runs under node ${process.versions.node} and fills `
+    + `scripts/build/build-clode-main.mjs runs under node ${process.versions.node} and fills `
     + `\`${platformTag()}\`. The graph's \`provisions\` is therefore naming a directory this `
     + 'build does not use. This is NOT a fault of your machine: it is the divergence recorded '
     + 'in BACKLOG.md as "The toolchain directory is named for the interpreter that PLANS", '
@@ -1119,7 +1119,7 @@ test('the runner loads and answers under tjs, through the node-shim loader', (t)
   }
   const out = execFileSync(TJS,
     ['run', path.join(REPO, 'libexec/node-shim/loader.cjs'),
-      path.join(REPO, 'scripts', 'build-runner.cjs'), '--help'],
+      path.join(REPO, 'scripts', 'build', 'build-runner.cjs'), '--help'],
     { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   assert.match(out, /--only/, 'the runner\'s own usage must reach stdout under tjs');
 });
@@ -1127,7 +1127,7 @@ test('the runner loads and answers under tjs, through the node-shim loader', (t)
 function planUnderTjs(args, repo = REPO) {
   return execFileSync(TJS,
     ['run', path.join(repo, 'libexec/node-shim/loader.cjs'),
-      path.join(repo, 'scripts', 'build-runner.cjs')].concat(args),
+      path.join(repo, 'scripts', 'build', 'build-runner.cjs')].concat(args),
     { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     .trim().split('\n').filter((l) => l.indexOf('build-graph: step=') === 0);
 }
@@ -1281,7 +1281,7 @@ const entryPointGuard = defineGuard({
     return { examined, findings };
   },
   control: () => ({
-    sh: '#!/bin/bash\nlocal answer=42\nnpm ci\nnode scripts/build-clode-main.mjs\n',
+    sh: '#!/bin/bash\nlocal answer=42\nnpm ci\nnode scripts/build/build-clode-main.mjs\n',
     executable: false,
   }),
 });
@@ -1314,7 +1314,7 @@ function entryPoint(args, env) {
 // THE END TO END ROW. Everything above reads the file; this one RUNS it, which is the only
 // way to learn that the engine it resolved can host the runner. CLODE_TJS is set to the
 // engine the rest of this file already found, so the row costs no network: resolving from
-// the pinned pack is scripts/bootstrap-engine.sh's own test's job, not this one's.
+// the pinned pack is scripts/build/bootstrap-engine.sh's own test's job, not this one's.
 shTest('the entry point plans the whole graph, under the engine it resolved', (t) => {
   if (!TJS || !fs.existsSync(TJS)) {
     t.skip('no engine: neither CLODE_TJS nor the platform-tagged scratch engine resolves');
@@ -1329,7 +1329,7 @@ shTest('the entry point plans the whole graph, under the engine it resolved', (t
     'the entry point planned a different build than the runner plans under node');
   // ONE greppable line saying WHICH engine ran it. Without it, a run that quietly fell back
   // to node is indistinguishable from the flip working — the precise blindness
-  // scripts/build-tjs-boot.sh's verdict line exists to end, and the reason this one copies
+  // scripts/build/build-tjs-boot.sh's verdict line exists to end, and the reason this one copies
   // its shape.
   assert.match(r.stdout, /^build: engine=tjs /m,
     'the entry point must say which engine it handed the build to; a silent node fallback '

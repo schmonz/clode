@@ -1227,7 +1227,7 @@ async function defaultEngineFetch(url) {
 // This clode's own tjs pin, to gate an engine/manifest against a version mismatch.
 // A blobulated clode bakes CLODE_TJS_PIN at build time; a dev checkout derives it from
 // PINS.md (same "<ver>-<sha7>" shape the manifest uses, no leading v).
-// The engine recipe THIS clode was built from, baked by scripts/build-clode-main.mjs
+// The engine recipe THIS clode was built from, baked by scripts/build/build-clode-main.mjs
 // exactly as the tjs pin is. Mirrors thisTjsPin's shape deliberately: env override
 // first (for tests and for a dev checkout), then the baked constant, then compute
 // it from the tree if one is present. Null when it genuinely cannot be known —
@@ -1247,7 +1247,7 @@ function thisEngineRecipe(env, opts) {
 }
 
 // THE UPSTREAM VERSION THIS CLODE WAS RELEASED WITH (UPSTREAM_PIN), baked into a built clode at build time
-// (scripts/build-clode-main.mjs), read from the checkout otherwise. null when neither knows.
+// (scripts/build/build-clode-main.mjs), read from the checkout otherwise. null when neither knows.
 function builtForUpstream(libexecDir) {
   if (typeof __CLODE_BAKED_UPSTREAM_PIN__ !== 'undefined' && __CLODE_BAKED_UPSTREAM_PIN__) return __CLODE_BAKED_UPSTREAM_PIN__;
   return require('./upstream-pin.cjs').upstreamPin(path.resolve(libexecDir || __dirname, '..'));
@@ -1351,7 +1351,7 @@ function carveVerdict({ naude, self, providerPlatform, target, hostPlatform, env
 // Only checkout builds can consume a loose bundle. Load their graph
 // dynamically so the shipped builder has no dependency on the source tree.
 function verifyBundlePair(root, dir, main) {
-  const graph = require(path.join(root, 'scripts', 'build-graph.cjs'));
+  const graph = require(path.join(root, 'scripts', 'build', 'build-graph.cjs'));
   const saved = fs.readFileSync(path.join(dir, graph.BUNDLE_RECEIPT), 'utf8');
   if (saved !== graph.bundleReceipt(root, dir, { main })) throw new Error('bundle or input bytes changed');
 }
@@ -1360,7 +1360,7 @@ function bootstrapBundle(root, libexec, override) {
   const declared = path.join(root, 'build', 'bundle', 'clode-main.bundle.cjs');
   const bundle = override || declared;
   const dir = path.dirname(bundle);
-  const fix = 'run ./build.sh --only bundle.clode-main (scripts/build-clode-main.mjs)';
+  const fix = 'run ./build.sh --only bundle.clode-main (scripts/build/build-clode-main.mjs)';
   if (!fs.existsSync(bundle)) throw new Error(`no esbuilt clode-main bundle at '${bundle}' (CLODE_MAIN_BUNDLE) — ${fix}`);
   // Operator-built pairs predate receipts. Preserve their explicit opt-in
   // and freshness gate. A missing receipt in the default tree is a miss.
@@ -1579,13 +1579,13 @@ async function clodeBuildIn(args, opts) {
     // builder carries the pair in its payload and needs no source tree.
     if (!blobulatedBuilder) {
       const naudeBundle = path.join(ROOT, 'build', 'bundle', 'naude-entry.bundle.cjs');
-      if (fs.existsSync(path.join(ROOT, 'scripts', 'build-graph.cjs')) && fs.existsSync(naudeBundle)) {
+      if (fs.existsSync(path.join(ROOT, 'scripts', 'build', 'build-graph.cjs')) && fs.existsSync(naudeBundle)) {
         try { verifyBundlePair(ROOT, path.dirname(naudeBundle)); }
         catch (e) { return fail(`build naude: stale bundle at ${naudeBundle}: ${e.message} — run ./build.sh --only bundle.clode-main`); }
       } else {
         // Legacy layouts without the graph retain the source freshness check.
         const staleSrc = fs.existsSync(naudeBundle) && staleLibexecSource(naudeBundle, opts.libexec);
-        if (staleSrc) return fail(`build naude: ${naudeBundle} is older than libexec/${staleSrc} — re-run node scripts/build-clode-main.mjs`);
+        if (staleSrc) return fail(`build naude: ${naudeBundle} is older than libexec/${staleSrc} — re-run node scripts/build/build-clode-main.mjs`);
       }
     }
 
@@ -2016,12 +2016,12 @@ async function clodeBuildIn(args, opts) {
     // string scan for it would report a confident false PASS. Exactly the "uid/gid in libc"
     // trap the ABI gate's comment records rejecting.
     //
-    // ONE LIST. The bindings come from scripts/engine-api-floor.cjs, the same list
+    // ONE LIST. The bindings come from scripts/build/engine-api-floor.cjs, the same list
     // build-tjs.cjs's post-build smoke, build-leg's host-exec smoke, the guest bake and
-    // scripts/bootstrap-engine.sh's acceptance all generate their check from. A second
+    // scripts/build/bootstrap-engine.sh's acceptance all generate their check from. A second
     // notion of "capable enough" here is the disease that produced the first one.
     {
-      const { engineFloorCheckJs, OK_TOKEN } = require('../scripts/engine-api-floor.cjs');
+      const { engineFloorCheckJs, OK_TOKEN } = require('../scripts/build/engine-api-floor.cjs');
       const probe = spawnSync(template, ['eval', engineFloorCheckJs()], { encoding: 'utf8', maxBuffer: 1 << 20 });
       const said = `${probe.stdout || ''}${probe.stderr || ''}`;
       if (probe.error) {
@@ -2030,7 +2030,7 @@ async function clodeBuildIn(args, opts) {
         // judge, and the build hits the same wall a few steps later with its own message.
         // So it defers — LOUDLY, on stderr, not by silently doing nothing (the shape of the
         // ~15 gates in this repo that turned out unable to fail). Same posture as
-        // scripts/bootstrap-engine.sh's DEFERRED note on a cross slice.
+        // scripts/build/bootstrap-engine.sh's DEFERRED note on a cross slice.
         stderr.write(`clode: build: NOT probing the engine API floor — could not launch `
           + `${template} (${probe.error.code || probe.error.message}). Deferred to the first `
           + `step that actually runs it.\n`);

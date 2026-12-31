@@ -215,10 +215,10 @@ test('clode itself requires only node builtins + sibling files — no npm depend
   // code most likely to reach for an npm convenience — so they are named.
   const mustReach = [
     'scripts/build-tjs.cjs',
-    'scripts/engine-api-floor.cjs',
-    'scripts/tjs-source-reset.cjs',
-    'scripts/build-depscan.cjs',
-    'scripts/depscan-verdict.cjs',
+    'scripts/build/engine-api-floor.cjs',
+    'scripts/build/tjs-source-reset.cjs',
+    'scripts/build/build-depscan.cjs',
+    'scripts/build/depscan-verdict.cjs',
   ];
   const missed = mustReach.filter((rel) => !seen.has(path.join(REPO, rel)));
   assert.deepStrictEqual(missed, [],

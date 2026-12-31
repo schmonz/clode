@@ -12,7 +12,7 @@
 // THE RULE. A hunk is placed by construction when its preimage (context and removed lines) matches at the line it
 // names, or matches exactly once in the file; otherwise -- it would be placed by a nearest-match search among several
 // candidates -- it is refused, naming the patch, file, hunk and the lines it matches at. The cure is to regenerate the
-// patch against the current tree (scripts/engine-patch-base.cjs), so its line numbers are exact.
+// patch against the current tree (scripts/build/engine-patch-base.cjs), so its line numbers are exact.
 //
 // CommonJS, no node-only API beyond fs: scripts/build-tjs.cjs runs under tjs too.
 const fs = require('node:fs');
@@ -64,7 +64,7 @@ function ambiguousHunks(patchText, dir, label = 'patch') {
       if (at.length > 1) {
         findings.push(`${label}: ${f.file} hunk #${n + 1} (${h.header}) no longer matches at line ${h.oldStart} and its `
           + `context matches at ${at.length} places (lines ${at.slice(0, 6).join(', ')}): git apply would take the nearest, `
-          + 'which may be the wrong function. Regenerate the patch against this tree (scripts/engine-patch-base.cjs).');
+          + 'which may be the wrong function. Regenerate the patch against this tree (scripts/build/engine-patch-base.cjs).');
       }
     });
   }

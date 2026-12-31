@@ -265,7 +265,7 @@ index 3be6c55..e09ea2e 100644
 +
 +// CLODE (fetch-proxy): fetch's init and WebSocket's options take `proxy` (http-client.js setProxy, ws.js), so a caller
 +// can route a request through a proxy of its own, or past the environment's. Read by node-shim/bun-shim and by
-+// scripts/engine-api-floor.cjs.
++// scripts/build/engine-api-floor.cjs.
 +Object.defineProperty(globalThis, '__tjs_proxy_routes', {
 +    value: Object.freeze({ fetch: true, WebSocket: true }),
 +    enumerable: false,

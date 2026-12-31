@@ -17,7 +17,7 @@
 // several cross-compiled from one host. Task 2 installed a real ccache and proved the key
 // space is safe FOR THE HOST LEG ONLY (gcc/clang, darwin/arm64). That scope limit is now
 // enforced rather than merely documented: see UNTRUSTED_COMPILERS below.
-const { findTool } = require('../libexec/clode-hosttools.cjs');
+const { findTool } = require('../../libexec/clode-hosttools.cjs');
 
 // WHY THIS OPTS IN ON MERE PRESENCE -- AND THE PREMISE THAT TURNED OUT TO BE FALSE.
 // ccacheLauncher() enables the launcher whenever it finds the tool, with no cache directory

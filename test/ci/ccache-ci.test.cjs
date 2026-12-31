@@ -1,7 +1,7 @@
 'use strict';
 // ccache IN CI — "CI builds should use ccache exactly the same way local builds do."
 //
-// scripts/ccache-launcher.cjs and test/build/ccache.test.cjs already cover the DECISION (does
+// scripts/build/ccache-launcher.cjs and test/build/ccache.test.cjs already cover the DECISION (does
 // this build push -DCMAKE_C_COMPILER_LAUNCHER, and for which compiler). What neither
 // could see is whether any leg in .github/actions/build-leg/action.yml was ever GIVEN a
 // ccache to decide about. It was not: nothing under .github/ installed one, and nothing
@@ -21,7 +21,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const G = require('../../scripts/build-graph.cjs');
+const G = require('../../scripts/build/build-graph.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const ACTION = path.join(REPO, '.github', 'actions', 'build-leg', 'action.yml');
@@ -120,7 +120,7 @@ const EXEMPT = new Map([
     + 'population, so a future edit that starts compiling on the RUNNER has to say so.'],
 ]);
 // NOT exempt, deliberately: "Build tjs (native)" also serves the two MSVC legs, where
-// scripts/ccache-launcher.cjs declines cl outright and .github/actions/build-leg skips the
+// scripts/build/ccache-launcher.cjs declines cl outright and .github/actions/build-leg skips the
 // install and the cache for runner.os == 'Windows'. That exclusion is per-RUNNER, inside
 // one step that still wires ccache for every other leg it serves, so listing the step here
 // would hand a future edit a way to drop the wiring for all of them and stay green.
@@ -402,7 +402,7 @@ test('a leg CI gave no ccache SAYS so to the build, rather than hoping the image
   assert.match(code, /CLODE_TJS_CCACHE: \$\{\{ steps\.mode\.outputs\.ccache \}\}/,
     'the native build step serves BOTH legs the gate says no to (windows/MSVC and cosmo) '
     + 'and both run on images that can ship ccache on PATH. Without the verdict reaching '
-    + 'scripts/ccache-launcher.cjs — which opts in on mere PRESENCE — "CI installed no '
+    + 'scripts/build/ccache-launcher.cjs — which opts in on mere PRESENCE — "CI installed no '
     + 'ccache" is not the same statement as "this build uses no ccache".');
 });
 

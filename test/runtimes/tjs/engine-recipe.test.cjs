@@ -41,53 +41,53 @@ const EXPECTED_SET = [
   // two halves of the hermeticity gate, the ccache launcher, and the path
   // tags); only the pre-split entry point was ever in this set. See
   // scripts/engine-recipe.cjs.
-  'scripts/tjs-source-reset.cjs',
-  'scripts/engine-api-floor.cjs',
-  'scripts/build-depscan.cjs',
-  'scripts/depscan-verdict.cjs',
+  'scripts/build/tjs-source-reset.cjs',
+  'scripts/build/engine-api-floor.cjs',
+  'scripts/build/build-depscan.cjs',
+  'scripts/build/depscan-verdict.cjs',
   // ADDED 2026-09-19: the same rule, applied honestly — there were SIX direct requires,
   // not four. The test below derives them from build-tjs.cjs rather than counting again.
-  'scripts/ccache-launcher.cjs',
+  'scripts/build/ccache-launcher.cjs',
   'scripts/platform-tag.cjs',
   // ADDED 2026-09-19: the deterministic-archive decision -- whether cmake gets `ar qcD` /
   // `ranlib -D` archive rules or rides ZERO_AR_DATE. It decides what the engine is ASSEMBLED
   // from, the way ccache-launcher.cjs decides what it is compiled with. The derived check
   // below named it the moment build-tjs.cjs required it.
-  'scripts/ar-determinism.cjs',
+  'scripts/build/ar-determinism.cjs',
   // ADDED 2026-09-20: the bundle-input verdict -- whether the source phase is allowed to
   // run at all, derived from what the JS bundle step needs (the pinned esbuild, and
   // txiki's own dep tree, which esbuild bundles INTO the engine). Widen or narrow that
   // derivation and what the engine is built from changes. The derived check below named it
   // the moment build-tjs.cjs required it, which is this list being kept honest by the
   // graph rather than by memory.
-  'scripts/bundle-inputs-gate.cjs',
+  'scripts/build/bundle-inputs-gate.cjs',
   // ADDED 2026-09-20: the sibling half of the line above. bundle-inputs-gate.cjs decides
-  // whether the source phase may run; scripts/provision-bundle-inputs.sh decides what it
+  // whether the source phase may run; scripts/build/provision-bundle-inputs.sh decides what it
   // runs AGAINST -- it puts the pinned esbuild and txiki's own bundled dependency tree on
   // disk without npm, and esbuild links every one of those packages INTO the engine.
   // Change which tarball it fetches or how it verifies one and the engine's bytes change
   // with no .c file moving. NOT named by the derived check below, and that is the point of
   // this comment: a shell script is SPAWNED, not required, so the require-graph ratchet is
   // structurally blind to it. This is the one hand-add on the list, recorded as such.
-  'scripts/provision-bundle-inputs.sh',
+  'scripts/build/provision-bundle-inputs.sh',
   // ADDED 2026-12-27: its caller, split out of build-tjs.cjs: what is asked for, and on Windows
   // what npm is told to install and what is accepted from it.
-  'scripts/provision-bundle-inputs.cjs',
+  'scripts/build/provision-bundle-inputs.cjs',
   // ADDED 2026-09-20: the build-path mapping decision -- whether -ffile-prefix-map (or the
   // older -fdebug-prefix-map/-fmacro-prefix-map pair, or nothing) rewrites the absolute
   // path a build ran from OUT of every object. Those are compile flags: edit this file and
   // every object the engine is assembled from changes byte-for-byte. Same argument as
   // ccache-launcher.cjs and ar-determinism.cjs, and the derived check below named it the
   // moment build-tjs.cjs required it.
-  'scripts/file-prefix-map.cjs',
+  'scripts/build/file-prefix-map.cjs',
   // ADDED 2026-11-19: the cosmocc toolchain pin, split out of build-tjs.cjs (mirror list
   // + derived cache key). See scripts/engine-recipe.cjs.
-  'scripts/cosmocc-pin.cjs',
+  'scripts/build/cosmocc-pin.cjs',
   // ADDED 2026-11-27: the cmake-3.23 decision's comparator, moved out of build-tjs.cjs
   // by fc4025e9. See scripts/engine-recipe.cjs.
   'libexec/version-compare.cjs',
   // ADDED 2026-12-14: the ambiguous-hunk guard every patch applies through. See scripts/engine-recipe.cjs.
-  'scripts/patch-hunks.cjs',
+  'scripts/build/patch-hunks.cjs',
   // ADDED 2026-08-29: the netbsd-sparc in-guest bake recipe IS that leg's
   // compile, and editing it used to move nothing — so the cache could restore an
   // engine built by a different recipe. See scripts/engine-recipe.cjs.
@@ -111,7 +111,7 @@ test('FILES covers the tjs cache key set, plus the cosmo patches', async () => {
 // been found short of the real require graph: 02bdee9 added four and called them "the
 // modules build-tjs.cjs requires directly" when there were six, missing
 // scripts/platform-tag.cjs and -- added one commit earlier on the very same branch --
-// scripts/ccache-launcher.cjs, which decides what compiler invocation the engine is built
+// scripts/build/ccache-launcher.cjs, which decides what compiler invocation the engine is built
 // with. Rather than fix the list a second time and wait for the third, this reads the graph
 // out of the file and holds FILES to it. A new `require('./foo.cjs')` in build-tjs.cjs now
 // goes red HERE, at the moment it is added, instead of in a review months later.
@@ -240,20 +240,20 @@ const BASE = {
   'engine/patch-order.cjs': 'order',
   'engine/cosmo/libuv/include/uv/cosmo.h': 'cosmo-h',
   'engine/cosmo/libuv/src/unix/cosmo.c': 'cosmo-c',
-  'scripts/tjs-source-reset.cjs': 'reset',
-  'scripts/engine-api-floor.cjs': 'floor',
-  'scripts/build-depscan.cjs': 'depscan',
-  'scripts/depscan-verdict.cjs': 'verdict',
-  'scripts/ccache-launcher.cjs': 'ccache',
+  'scripts/build/tjs-source-reset.cjs': 'reset',
+  'scripts/build/engine-api-floor.cjs': 'floor',
+  'scripts/build/build-depscan.cjs': 'depscan',
+  'scripts/build/depscan-verdict.cjs': 'verdict',
+  'scripts/build/ccache-launcher.cjs': 'ccache',
   'scripts/platform-tag.cjs': 'tag',
-  'scripts/ar-determinism.cjs': 'ardet',
-  'scripts/bundle-inputs-gate.cjs': 'bundleinputs',
-  'scripts/provision-bundle-inputs.sh': 'provision',
-  'scripts/provision-bundle-inputs.cjs': 'provisioncaller',
-  'scripts/file-prefix-map.cjs': 'fileprefixmap',
-  'scripts/cosmocc-pin.cjs': 'cosmoccpin',
+  'scripts/build/ar-determinism.cjs': 'ardet',
+  'scripts/build/bundle-inputs-gate.cjs': 'bundleinputs',
+  'scripts/build/provision-bundle-inputs.sh': 'provision',
+  'scripts/build/provision-bundle-inputs.cjs': 'provisioncaller',
+  'scripts/build/file-prefix-map.cjs': 'fileprefixmap',
+  'scripts/build/cosmocc-pin.cjs': 'cosmoccpin',
   'libexec/version-compare.cjs': 'versioncompare',
-  'scripts/patch-hunks.cjs': 'patchhunks',
+  'scripts/build/patch-hunks.cjs': 'patchhunks',
   'ci/guest/ci-guest-bake.sh': 'bake',
   'scripts/x.toolchain.cmake': 'tc',
   'engine/atomic-shim.c': 'shim',
@@ -294,7 +294,7 @@ test('a changed byte in a repo-root cosmo patch moves the recipe', async () => {
 // build-tjs.cjs's engine orchestration split into six required modules
 // (source-reset, the API-floor check, the two hermeticity-gate halves, the
 // ccache launcher, and the path tags). Before this test, none of them were
-// engine-source entries: editing scripts/tjs-source-reset.cjs — which decides
+// engine-source entries: editing scripts/build/tjs-source-reset.cjs — which decides
 // what "pristine" means before a single patch applies — moved no recipe hash, so
 // the tjs cache could restore an engine built from a differently-reset checkout
 // with no signal at all. ccache-launcher.cjs is the same hazard one level down:
@@ -302,19 +302,19 @@ test('a changed byte in a repo-root cosmo patch moves the recipe', async () => {
 test('a changed byte in any of the split-out orchestration files moves the recipe', async () => {
   const { recipe } = await load();
   const before = recipe(fakeSource(BASE));
-  for (const p of ['scripts/tjs-source-reset.cjs', 'scripts/engine-api-floor.cjs',
-    'scripts/build-depscan.cjs', 'scripts/depscan-verdict.cjs',
-    'scripts/ccache-launcher.cjs', 'scripts/platform-tag.cjs',
-    'scripts/ar-determinism.cjs', 'scripts/bundle-inputs-gate.cjs',
-    // One is not a module: scripts/provision-bundle-inputs.sh is SPAWNED, and it
+  for (const p of ['scripts/build/tjs-source-reset.cjs', 'scripts/build/engine-api-floor.cjs',
+    'scripts/build/build-depscan.cjs', 'scripts/build/depscan-verdict.cjs',
+    'scripts/build/ccache-launcher.cjs', 'scripts/platform-tag.cjs',
+    'scripts/build/ar-determinism.cjs', 'scripts/build/bundle-inputs-gate.cjs',
+    // One is not a module: scripts/build/provision-bundle-inputs.sh is SPAWNED, and it
     // decides what the JS bundle step is built against. Covered here for the same reason
     // as the others and because the require-graph ratchet cannot see it.
-    'scripts/provision-bundle-inputs.sh', 'scripts/provision-bundle-inputs.cjs',
-    'scripts/file-prefix-map.cjs',
+    'scripts/build/provision-bundle-inputs.sh', 'scripts/build/provision-bundle-inputs.cjs',
+    'scripts/build/file-prefix-map.cjs',
     // Outside scripts/: build-tjs.cjs's cmake-3.23 comparator since fc4025e9.
     'libexec/version-compare.cjs',
     // 2026-12-14: which hunks may apply at all.
-    'scripts/patch-hunks.cjs']) {
+    'scripts/build/patch-hunks.cjs']) {
     const after = recipe(fakeSource({ ...BASE, [p]: `${BASE[p]}-edited` }));
     assert.notStrictEqual(after, before, `editing ${p} did not move the engine identity`);
   }
@@ -326,13 +326,13 @@ test('a changed byte in any of the split-out orchestration files moves the recip
 // (a plain equality check) fails loudly on the moment FILES itself narrows.
 test('dropping a split-out module from the pattern set is a silent narrowing, which is why FILES is pinned', async () => {
   const { recipeDetail } = await load();
-  const full = ['scripts/tjs-source-reset.cjs', 'scripts/engine-api-floor.cjs',
-    'scripts/build-depscan.cjs', 'scripts/depscan-verdict.cjs'];
+  const full = ['scripts/build/tjs-source-reset.cjs', 'scripts/build/engine-api-floor.cjs',
+    'scripts/build/build-depscan.cjs', 'scripts/build/depscan-verdict.cjs'];
   const narrowed = full.slice(1);
   const withAll = recipeDetail(fakeSource(BASE), full).files.map((f) => f.path);
   const withoutOne = recipeDetail(fakeSource(BASE), narrowed).files.map((f) => f.path);
-  assert.ok(withAll.includes('scripts/tjs-source-reset.cjs'));
-  assert.ok(!withoutOne.includes('scripts/tjs-source-reset.cjs'),
+  assert.ok(withAll.includes('scripts/build/tjs-source-reset.cjs'));
+  assert.ok(!withoutOne.includes('scripts/build/tjs-source-reset.cjs'),
     'the narrowed pattern set still covered the dropped file — the demonstration is broken, not the guard');
 });
 

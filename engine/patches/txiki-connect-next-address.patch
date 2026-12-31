@@ -29,7 +29,7 @@
 # of a failed connect() goes on to the next address from a job; close() before the connection is made stops further
 # attempts (its error keeps lws's reason). An environment proxy's name is still resolved by lws, as before. fetch's
 # half is in fixupHttpclientAsyncDns, which owns the resolve and its own sent flag. vm.c:
-# globalThis.__tjs_connect_next_address = true, floored by scripts/engine-api-floor.cjs. Last in TXIKI_PATCH_ORDER,
+# globalThis.__tjs_connect_next_address = true, floored by scripts/build/engine-api-floor.cjs. Last in TXIKI_PATCH_ORDER,
 # diffed against the fully patched tree.
 #
 # NOT DONE. node's clients give each address but the last 250 ms (autoSelectFamilyAttemptTimeout) before the next

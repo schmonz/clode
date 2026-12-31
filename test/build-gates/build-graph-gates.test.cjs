@@ -1,8 +1,8 @@
 'use strict';
-// The build gate inside `scripts/build-graph.cjs`: bundleOutputNamesFrom()'s refusal.
+// The build gate inside `scripts/build/build-graph.cjs`: bundleOutputNamesFrom()'s refusal.
 //
 // WHAT IT GUARDS. The graph declares what the bundle step EMITS by reading it back out of
-// scripts/build-clode-main.mjs — the script that emits them — rather than restating the
+// scripts/build/build-clode-main.mjs — the script that emits them — rather than restating the
 // names. That derivation is the whole reason the declaration is not a fourth
 // hand-maintained list of what the build does; and a derivation that can answer EMPTY is
 // worth less than no derivation at all, because an empty answer reads as "this step
@@ -18,7 +18,7 @@
 // literals. The control below is that source with the shape simply absent.
 //
 // WHY THE PURE HALF EXISTS. bundleOutputNames() reads a fixed repo path, so a control
-// could only reach its refusal by corrupting the real scripts/build-clode-main.mjs.
+// could only reach its refusal by corrupting the real scripts/build/build-clode-main.mjs.
 // bundleOutputNamesFrom(src) is the same code with the I/O lifted out — the same split
 // depscan-verdict.cjs, ar-determinism.cjs and bundle-inputs-gate.cjs already make, and for
 // the same stated reason: a test must be able to hand the decision a known-bad input.
@@ -33,7 +33,7 @@ const path = require('node:path');
 const { bundleOutputNamesFrom, emitterInputPaths, runsOnForLegs, stepById, legsNamed,
   targets, ROOT_ID, EMITTER_REL, GRAPH_REL, steps, nodeRoutes, nodeRouteFindings,
   engineNodeOnWindows, observedNodeRouteFindings, defaultContext, nodeSteps,
-  toolchainProvisionerIds } = require('../../scripts/build-graph.cjs');
+  toolchainProvisionerIds } = require('../../scripts/build/build-graph.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { throwsAsFindings } = require('../lib/throws-as-findings.cjs');
 
@@ -53,7 +53,7 @@ const bundleOutputsGuard = defineGuard({
       expect: /named no `path\.join\(OUT/,
     });
   },
-  // scripts/build-clode-main.mjs after a refactor that keeps emitting bundles but stops
+  // scripts/build/build-clode-main.mjs after a refactor that keeps emitting bundles but stops
   // spelling the path the way the derivation reads it.
   control: () => ({
     src: [
@@ -86,7 +86,7 @@ test('the refusal names the emitter it was reading and forbids hardcoding around
 test('FLOOR: the real emitter still names the bundles the bootstrap stages', () => {
   const names = bundleOutputNamesFrom(fs.readFileSync(EMITTER, 'utf8'));
   assert.ok(names.length >= 2,
-    `scripts/build-clode-main.mjs names ${names.length} bundle output(s); the bootstrap `
+    `scripts/build/build-clode-main.mjs names ${names.length} bundle output(s); the bootstrap `
     + 'stages clode-main.bundle.cjs and naude-entry.bundle.cjs, so fewer than two means the '
     + 'derivation is reading a shape that moved, not a build that shrank');
   assert.ok(names.every((n) => n.endsWith('.bundle.cjs')), `not a bundle name: ${names}`);
@@ -97,7 +97,7 @@ test('FLOOR: the real emitter still names the bundles the bootstrap stages', () 
 // ==========================================================================
 //
 // WHAT IT GUARDS. The bundle step's non-libexec inputs are READ OUT of
-// scripts/build-clode-main.mjs's own `path.join(REPO, ...)` calls. The hand-written list
+// scripts/build/build-clode-main.mjs's own `path.join(REPO, ...)` calls. The hand-written list
 // this replaced had already rotted on the day it was written — it missed
 // scripts/engine-recipe.cjs, which the emitter runs to bake __CLODE_BAKED_ENGINE_RECIPE__ —
 // and the libexec walk kept the answer non-empty, so no existing check could ever have
@@ -108,7 +108,7 @@ test('FLOOR: the real emitter still names the bundles the bootstrap stages', () 
 // readable file nor the step's own output directory.
 //
 // `isFile` and `outDirs` are injected, so the control reaches both refusals without
-// corrupting the real scripts/build-clode-main.mjs.
+// corrupting the real scripts/build/build-clode-main.mjs.
 const emitterInputsGuard = defineGuard({
   name: 'build-graph emitter-input derivation refuses a wrong answer',
   read: () => ({
@@ -257,7 +257,7 @@ test('FLOOR: at least one canonical target name still selects more than one leg'
 //
 // WHY THE PURE HALF EXISTS. observedNodeRouteFindings takes the step list and the context,
 // so the control is a synthetic step reaching node through a synthetic helper rather than a
-// corrupted scripts/build-graph.cjs — the same split bundleOutputNamesFrom and
+// corrupted scripts/build/build-graph.cjs — the same split bundleOutputNamesFrom and
 // emitterInputPaths already make, for the same stated reason.
 //
 // The literal relative require at the top of this file is load-bearing for the

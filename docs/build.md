@@ -1,11 +1,11 @@
 <!-- GENERATED FILE — do not edit. Written by `node scripts/gen/render-build-graph.cjs --write` from the
-     build graph declared in scripts/build-graph.cjs. test/build/build-graph-render.test.cjs fails when
+     build graph declared in scripts/build/build-graph.cjs. test/build/build-graph-render.test.cjs fails when
      this file is not byte-for-byte what the renderer emits today. -->
 
 # Building clode
 
 `./build.sh` turns a clean clone into a working `clode-native` — the builder this repo ships.
-The steps and diagrams below come from `scripts/build-graph.cjs`.
+The steps and diagrams below come from `scripts/build/build-graph.cjs`.
 
 On Windows the same run produces `clode-native.exe`.
 
@@ -31,7 +31,7 @@ Code provider nor a separate Node distribution for naude.
    the default engine path if Node is available. Next it looks for a
    cached slice under `bootstrap/<tag>/<target>` in the clode cache. It can request a
    byte range from the pinned GitHub release and check SHA-256 against
-   `scripts/bootstrap-engine.manifest.json`. Only resolver status 3 (no slice)
+   `scripts/build/bootstrap-engine.manifest.json`. Only resolver status 3 (no slice)
    falls back to Node. Digest and API floor failures can stop the build.
    Windows GitHub Actions uses Git Bash and selects Node before resolution
    because the pinned Windows engine lacks exclusive file creation for the scratch probe.
@@ -117,7 +117,7 @@ builder payload. A native run alone cannot reproduce that four-slice asset.
 
 | step | shells out to |
 | --- | --- |
-| `bundle.clode-main` | `node scripts/build-clode-main.mjs` |
+| `bundle.clode-main` | `node scripts/build/build-clode-main.mjs` |
 | `clode.blobulate` | `node scripts/stage0.mjs` |
 
 These entry points use ES modules, which the engine’s CommonJS loader cannot parse.
@@ -125,10 +125,10 @@ These entry points use ES modules, which the engine’s CommonJS loader cannot p
 Native planning can run under tjs. Full builds can also use Node to check
 cached inputs and outputs before the steps run.
 
-On Windows the engine phase needs Node as well. `scripts/build-tjs-boot.sh` is
+On Windows the engine phase needs Node as well. `scripts/build/build-tjs-boot.sh` is
 POSIX sh, so the engine steps fall back to `node scripts/build-tjs.cjs` there.
 
-It needs `npm` too, and on a cold machine the network. `scripts/build-clode-main.mjs`
+It needs `npm` too, and on a cold machine the network. `scripts/build/build-clode-main.mjs`
 uses npm to install or repair esbuild and postject in `toolchain`.
 
 `npm test` runs the `node:test` suite, which the shim does not provide.
@@ -213,27 +213,28 @@ flowchart LR
   a6("engine/patches/*.patch")
   a7("libexec/version-compare.cjs")
   a8("scripts/*")
-  a9("engine-checkout")
+  a9("scripts/build/*")
+  a10("engine-checkout")
   s1[["engine.bytecode"]]
-  a10("engine-checkout/src/js")
-  a11("engine-checkout/src/bundles/c")
+  a11("engine-checkout/src/js")
+  a12("engine-checkout/src/bundles/c")
   s2[["engine.compile"]]
-  a12("engine")
+  a13("engine")
   s3[["bundle.clode-main"]]
-  a13("libexec/*")
-  a14("libexec/node-shim/internal/*.cjs")
-  a15("libexec/node-shim/loader.cjs")
-  a16("libexec/node-shim/modules/*.cjs")
-  a17("deps/clode/*.json")
-  a18("{VERSION,UPSTREAM_PIN}")
-  a19("scripts/lib/evidence-inputs.cjs")
-  a20("toolchain")
-  a21("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs,bundle-inputs.json}")
-  a22("build/bundle/postject/package.json")
-  a23("build/bundle/postject/dist/{cli.js,api.js}")
+  a14("libexec/*")
+  a15("libexec/node-shim/internal/*.cjs")
+  a16("libexec/node-shim/loader.cjs")
+  a17("libexec/node-shim/modules/*.cjs")
+  a18("deps/clode/*.json")
+  a19("{VERSION,UPSTREAM_PIN}")
+  a20("scripts/lib/evidence-inputs.cjs")
+  a21("toolchain")
+  a22("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs,bundle-inputs.json}")
+  a23("build/bundle/postject/package.json")
+  a24("build/bundle/postject/dist/{cli.js,api.js}")
   s4[["clode.blobulate"]]
-  a24("{engine,VERSION,UPSTREAM_PIN}")
-  a25("clode-native")
+  a25("{engine,VERSION,UPSTREAM_PIN}")
+  a26("clode-native")
   a0 --> s0
   a1 --> s0
   a2 --> s0
@@ -243,10 +244,11 @@ flowchart LR
   a6 --> s0
   a7 --> s0
   a8 --> s0
-  s0 --> a9
-  a10 --> s1
-  s1 --> a11
-  a11 --> s2
+  a9 --> s0
+  s0 --> a10
+  a11 --> s1
+  s1 --> a12
+  a12 --> s2
   a0 --> s2
   a1 --> s2
   a2 --> s2
@@ -256,45 +258,48 @@ flowchart LR
   a6 --> s2
   a7 --> s2
   a8 --> s2
-  s2 --> a12
-  a13 --> s3
+  a9 --> s2
+  s2 --> a13
   a14 --> s3
   a15 --> s3
   a16 --> s3
   a17 --> s3
   a18 --> s3
+  a19 --> s3
   a2 --> s3
   a8 --> s3
-  a19 --> s3
+  a9 --> s3
+  a20 --> s3
   a0 --> s3
   a1 --> s3
   a3 --> s3
   a4 --> s3
   a5 --> s3
   a6 --> s3
-  s3 -.->|"provisions, then reads"| a20
-  s3 --> a21
+  s3 -.->|"provisions, then reads"| a21
   s3 --> a22
   s3 --> a23
-  a24 --> s4
-  a21 --> s4
+  s3 --> a24
+  a25 --> s4
   a22 --> s4
   a23 --> s4
-  a13 --> s4
+  a24 --> s4
   a14 --> s4
   a15 --> s4
   a16 --> s4
   a17 --> s4
+  a18 --> s4
   a2 --> s4
   a8 --> s4
-  a19 --> s4
+  a9 --> s4
+  a20 --> s4
   a0 --> s4
   a1 --> s4
   a3 --> s4
   a4 --> s4
   a5 --> s4
   a6 --> s4
-  s4 --> a25
+  s4 --> a26
 ```
 
 ## Where each step runs, across the 42 release legs
@@ -340,7 +345,7 @@ reported as a successful build of nothing.
 usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]
                         [--target <name>] [--runs-on <where>] [--reproducible] [--out PATH]
 
-  Runs the build declared by scripts/build-graph.cjs, checking each step's declared
+  Runs the build declared by scripts/build/build-graph.cjs, checking each step's declared
   inputs before it runs and its declared outputs after.
 
   build.sh resolves and probes the host engine first, even for --help or --plan.
@@ -364,7 +369,7 @@ usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]
 
 ## Changing the build
 
-Edit `scripts/build-graph.cjs`, then regenerate this page:
+Edit `scripts/build/build-graph.cjs`, then regenerate this page:
 
 ```sh
 node scripts/gen/render-build-graph.cjs --write

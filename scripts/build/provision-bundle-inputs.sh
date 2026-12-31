@@ -1,7 +1,7 @@
 #!/bin/sh
 # provision-bundle-inputs — put the JS bundle step's two inputs on disk WITHOUT npm.
 #
-# THE PROBLEM. scripts/bundle-inputs-gate.cjs refuses a checkout that cannot build the
+# THE PROBLEM. scripts/build/bundle-inputs-gate.cjs refuses a checkout that cannot build the
 # txiki JS bundles, and names two halves: the pinned esbuild, and txiki's OWN JS
 # dependency tree (web-streams-polyfill, uuid, getopts, @jsr/std__tar and the rest),
 # which esbuild bundles INTO the engine. Both used to arrive only as a side effect of
@@ -43,7 +43,7 @@
 #
 # VERIFICATION. The lockfile's integrity is sha512-<base64>; a host hasher prints hex. So
 # two things are picked and KNOWN-ANSWER TESTED before either is trusted: a sha512 tool
-# (the scripts/bootstrap-engine.sh chain, one algorithm up) and the base64->hex decoder
+# (the scripts/build/bootstrap-engine.sh chain, one algorithm up) and the base64->hex decoder
 # below. Hashing is where this project has silently gone wrong before — a pure-JS verifier
 # that hung, a "sha256" that was not one — so nothing here trusts a tool it has not just
 # watched reproduce a digest we already know. A digest mismatch DELETES the file and
@@ -54,11 +54,11 @@
 # Until 2026-12-27 it was taken as proof, and checkouts that `npm install` had filled kept
 # three packages at versions nobody had pinned.
 #
-# WHO REFUSES. When this fails, the source phase stops (scripts/provision-bundle-inputs.cjs):
+# WHO REFUSES. When this fails, the source phase stops (scripts/build/provision-bundle-inputs.cjs):
 # there is no other installer behind it. When it succeeds, bundle-inputs-gate.cjs still
 # re-derives from the tree what is missing, so a half-done provision is caught there.
 #
-# POSIX sh, deliberately: same audience as scripts/bootstrap-engine.sh (alpine containers,
+# POSIX sh, deliberately: same audience as scripts/build/bootstrap-engine.sh (alpine containers,
 # minimal VM guests). No bashisms, no arrays, no `local`, no `tar --strip-components`.
 #
 # USAGE
@@ -95,7 +95,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/clode-bundle-inputs.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT INT TERM HUP
 
 # --- the cache root ----------------------------------------------------------
-# Same precedence as scripts/bootstrap-engine.sh's cache_root (which mirrors
+# Same precedence as scripts/build/bootstrap-engine.sh's cache_root (which mirrors
 # libexec/clode-paths.cjs). Tarballs are cached, not extracted trees: re-extracting is
 # milliseconds and a cached TARBALL can be re-verified against the lockfile digest, which
 # is the property that makes a cache hit as trustworthy as a fresh fetch.

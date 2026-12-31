@@ -163,7 +163,7 @@ async function main(argv) {
   const tree = argv.includes('--tree');
   let asset;
   if (tree) {
-    const b = sh(process.execPath, ['scripts/build-clode-main.mjs'], { cwd: REPO });
+    const b = sh(process.execPath, ['scripts/build/build-clode-main.mjs'], { cwd: REPO });
     if (b.status !== 0) die(`build-clode-main: ${b.stderr}`);
     const head = sh('git', ['rev-parse', '--short=10', 'HEAD'], { cwd: REPO }).stdout.trim();
     const dirty = sh('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: REPO }).stdout.trim() ? '-dirty' : '';
@@ -217,7 +217,7 @@ async function main(argv) {
     must(`mkdir ${dir}/repo && tar -xzf ${dir}/src.tgz -C ${dir}/repo`, { timeout: 10 * MIN });
     if (tree) {
       // Send only the platform-independent bundle outputs, including postject.
-      const files = require('../build-graph.cjs').bundleOutputNames().map((name) => 'build/bundle/' + name);
+      const files = require('../build/build-graph.cjs').bundleOutputNames().map((name) => 'build/bundle/' + name);
       const bt = path.join(local, 'bundle.tgz');
       const t = sh('tar', ['-czf', bt, '-C', REPO, ...files], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
       if (t.status !== 0) die(`tar of build/bundle failed: ${t.stderr}`);

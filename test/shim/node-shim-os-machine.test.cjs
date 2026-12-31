@@ -3,7 +3,7 @@
 // string: on x86_64 Linux node says "x86_64" and process.arch says "x64", and the node-shim differential on
 // linux-x64-musl read exactly that (2026-11-21; on arm64 macOS the two strings happen to agree, so darwin never saw
 // it). The engine now reports uname (txiki-uname-global.patch, globalThis.__tjs_uname); an engine without it is
-// refused by name (scripts/engine-api-floor.cjs), never answered from an arch-to-machine table.
+// refused by name (scripts/build/engine-api-floor.cjs), never answered from an arch-to-machine table.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

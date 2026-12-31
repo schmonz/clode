@@ -1,5 +1,5 @@
 'use strict';
-// The build gates inside `scripts/build-runner.cjs`: the two refusals that decide whether a
+// The build gates inside `scripts/build/build-runner.cjs`: the two refusals that decide whether a
 // step runs at all.
 //
 // WHY THIS FILE EXISTS NOW. build-runner.cjs became gate-shaped to
@@ -35,7 +35,7 @@
 // sweep (test/lib/guards-population.cjs), which derives "which guard controls this production
 // gate" by reading that exact string out of this file's own source.
 const path = require('node:path');
-const { checkInputs, checkOutputs, parseArgs, USAGE } = require('../../scripts/build-runner.cjs');
+const { checkInputs, checkOutputs, parseArgs, USAGE } = require('../../scripts/build/build-runner.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 // THE FLAGS, DERIVED FROM THE USAGE TEXT the program itself prints, not listed here. A fifth

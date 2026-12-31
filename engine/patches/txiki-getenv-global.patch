@@ -8,7 +8,7 @@
 # 15-20 s, longer than axios's 5 s / 10 s timers, which fired before the sockets they guarded were ever read:
 # `[Bootstrap] fetch failed: AxiosError: timeout of 5000ms exceeded`, `Failed to fetch org fast mode status ...
 # timeout of 10000ms exceeded`, `Failed to fetch MCP registry: canceled` (measured 2026-11-24). node-shim's
-# process.env reads through this global; scripts/engine-api-floor.cjs floors it. vm.c only, beside
+# process.env reads through this global; scripts/build/engine-api-floor.cjs floors it. vm.c only, beside
 # tls-write-all's global; last in TXIKI_PATCH_ORDER, diffed against the fully patched tree.
 #
 diff --git a/src/vm.c b/src/vm.c

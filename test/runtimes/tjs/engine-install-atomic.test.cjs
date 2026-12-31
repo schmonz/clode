@@ -3,12 +3,12 @@
 //
 // THE DEFECT. scripts/build-tjs.cjs ends by putting the freshly built engine at
 // outDir/tjs. outDir defaults to scripts/platform-tag.cjs's tjsDir(), which is the SAME
-// path scripts/bootstrap-engine.sh's step 2 hands back as "an engine this checkout already
+// path scripts/build/bootstrap-engine.sh's step 2 hands back as "an engine this checkout already
 // built" — so `./build.sh` resolves that engine, runs the graph under it, and the graph's
 // engine.compile step overwrites the binary the interpreter running it is executing from.
 // The install was a copy onto the live path, and the build died three lines later in its
 // exec smoke: `smoke failed: engine did not run: Command failed`, or `Killed: 9`.
-// Reproduced twice by hand. It hits every caller — scripts/build-tjs-boot.sh in CI resolves
+// Reproduced twice by hand. It hits every caller — scripts/build/build-tjs-boot.sh in CI resolves
 // the same engine the same way — which is why the fix is in build-tjs.cjs and not a dodge
 // inside build.sh.
 //

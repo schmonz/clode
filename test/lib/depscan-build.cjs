@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { buildDepscan } = require('../../scripts/build-depscan.cjs');
+const { buildDepscan } = require('../../scripts/build/build-depscan.cjs');
 
 const repo = path.join(__dirname, '../..');
 

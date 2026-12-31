@@ -175,7 +175,7 @@ function sha256(file) {
 // addresses; job count cannot make a FILE disappear). The observed failure:
 // `CMake Error: Cannot find source file: src/mod_fs_sync.c`, ~40s into a run, from INSIDE
 // buildHostTjsc's own configure. src/mod_fs_sync.c is not upstream — it is OURS, added by
-// the patch stack. scripts/tjs-source-reset.cjs's resetCheckoutToPristine does `git
+// the patch stack. scripts/build/tjs-source-reset.cjs's resetCheckoutToPristine does `git
 // checkout -- .` + `git clean -fd` against the SHARED checkout (tjsVendorParentDir())
 // before applyPatches re-adds the patch-created files; a `--source-only` running ANYWHERE
 // on this host (another test, a concurrent build) passes the shared tree through states

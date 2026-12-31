@@ -750,7 +750,7 @@ globalThis.__shimUncaught = __shimUncaught;
 //
 // An engine without __tjs_timer_setref (one built before that patch) keeps the
 // old stop-and-re-arm route, and says so through CLODE_ENGINE_FLOOR_LOG
-// (internal/engine-floor-log.cjs); scripts/engine-api-floor.cjs refuses such an
+// (internal/engine-floor-log.cjs); scripts/build/engine-api-floor.cjs refuses such an
 // engine as a quaude runtime.
 // hasRef() reflects the last ref/unref call. refresh() re-arms by clearing
 // the old timer and re-scheduling the same fn+delay, returning the same

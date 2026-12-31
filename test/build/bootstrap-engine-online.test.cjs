@@ -1,7 +1,7 @@
 'use strict';
 // THE QUESTION THIS FILE ANSWERS: does the LAST RELEASE still bootstrap HEAD?
 //
-// The whole design of scripts/bootstrap-engine.sh rests on a fact that is true today
+// The whole design of scripts/build/bootstrap-engine.sh rests on a fact that is true today
 // and can stop being true on any push: the engine published in the pinned release can
 // host HEAD's libexec/node-shim. Memory has two scars in exactly this shape ("Bundle
 // bumps add node API reads", "Shim constants are a class") — upstream or our own shim
@@ -24,9 +24,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const REPO = path.join(__dirname, '../..');
-const SH = path.join(REPO, 'scripts', 'bootstrap-engine.sh');
-const MANIFEST = path.join(REPO, 'scripts', 'bootstrap-engine.manifest.json');
-const { OK_TOKEN } = require('../../scripts/engine-api-floor.cjs');
+const SH = path.join(REPO, 'scripts', 'build', 'bootstrap-engine.sh');
+const MANIFEST = path.join(REPO, 'scripts', 'build', 'bootstrap-engine.manifest.json');
+const { OK_TOKEN } = require('../../scripts/build/engine-api-floor.cjs');
 const canon = require('../../scripts/canonical-name.cjs');
 
 function why() {
@@ -35,7 +35,7 @@ function why() {
   // resolver anyway (the msvc legs build tjs natively). Checked FIRST so the reason a
   // Windows runner reads is the true one, not "you forgot the opt-in".
   if (process.platform === 'win32') {
-    return 'windows: scripts/bootstrap-engine.sh is POSIX sh and there is no shell this '
+    return 'windows: scripts/build/bootstrap-engine.sh is POSIX sh and there is no shell this '
       + 'runner can spawn by an absolute POSIX path; no Windows leg resolves an engine '
       + 'through it';
   }
@@ -75,7 +75,7 @@ function resolve() {
     + 'If this is the floor probe, the pinned release can no longer host HEAD\'s BUILD — '
     + 'that is the finding, not a flake. A release alone cannot fix it (release.yml builds '
     + 'through this same resolver): make the build not need the missing binding yet '
-    + '(`buildHost: false`, measured, in scripts/engine-api-floor.cjs), or set CLODE_TJS to an '
+    + '(`buildHost: false`, measured, in scripts/build/engine-api-floor.cjs), or set CLODE_TJS to an '
     + 'engine built from this tree to cut that release by hand, then re-pin the bootstrap tag.');
   const tjs = r.stdout.trim();
   assert.ok(fs.existsSync(tjs), `resolver printed a path that does not exist: ${tjs}`);
@@ -102,9 +102,9 @@ test('the last release still bootstraps HEAD: the pinned slice fetches and passe
   // again HERE, visibly, so a reader of this file sees the acceptance rather than trusting
   // an exit code — and so the token comes from engine-api-floor.cjs both times. The
   // BUILD-HOST floor, as the resolver checks it: this engine hosts the build and never ships
-  // (scripts/engine-api-floor.cjs's roles; CI run 44443821699 is why).
+  // (scripts/build/engine-api-floor.cjs's roles; CI run 44443821699 is why).
   const gen = runTjs(tjs, [path.join(REPO, 'libexec', 'node-shim', 'loader.cjs'),
-    path.join(REPO, 'scripts', 'engine-api-floor.cjs'), '--emit-check', '--role', 'build-host']);
+    path.join(REPO, 'scripts', 'build', 'engine-api-floor.cjs'), '--emit-check', '--role', 'build-host']);
   assert.strictEqual(gen.status, 0, `could not generate the floor check under the fetched engine:\n${gen.stderr}`);
   const check = path.join(mkdtemp(), 'floor.js');
   fs.writeFileSync(check, gen.stdout);

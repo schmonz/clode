@@ -1,5 +1,5 @@
 'use strict';
-// scripts/engine-patch-base.cjs: the base a new engine patch is written against is the tree the build has made by the
+// scripts/build/engine-patch-base.cjs: the base a new engine patch is written against is the tree the build has made by the
 // time that patch applies (engine/patch-order.cjs's order), and a patch written on it applies where the build puts it.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { planBase, familyOf, makeBase, diffPatch } = require('../../../scripts/engine-patch-base.cjs');
+const { planBase, familyOf, makeBase, diffPatch } = require('../../../scripts/build/engine-patch-base.cjs');
 
 // Text as the tree holds it, line endings aside: a Windows runner's git (core.autocrlf=true) checks the pristine tree
 // out with CRLF, and the patches still apply there, as they do in the build.

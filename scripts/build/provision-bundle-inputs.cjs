@@ -89,7 +89,7 @@ function gitSh(findTool, exists = fs.existsSync) {
     if (exists(sh)) return sh;
   }
   throw new Error('no `sh` on PATH and none beside git: the JS bundle inputs\' versions are read out of '
-    + 'txiki\'s pnpm-lock.yaml by scripts/provision-bundle-inputs.sh, which needs the one Git for Windows has');
+    + 'txiki\'s pnpm-lock.yaml by scripts/build/provision-bundle-inputs.sh, which needs the one Git for Windows has');
 }
 
 // What the lockfile pins for these names -> [{ pkg, version, integrity }]

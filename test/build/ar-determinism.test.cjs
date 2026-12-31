@@ -1,5 +1,5 @@
 'use strict';
-// scripts/ar-determinism.cjs — making the ~14 static archives an engine build produces
+// scripts/build/ar-determinism.cjs — making the ~14 static archives an engine build produces
 // byte-identical between two builds of identical objects, on EVERY toolchain rather than
 // on the two that happened to be clean.
 //
@@ -41,7 +41,7 @@ const {
   arDeterminismOptedOut, arDeterminismDecision, describeArDeterminismDecision,
   applyArDeterminismDecision, arCacheMismatchWarning,
   C_ARCHIVE_CREATE_D, C_ARCHIVE_APPEND_D, C_ARCHIVE_FINISH_D,
-} = require('../../scripts/ar-determinism.cjs');
+} = require('../../scripts/build/ar-determinism.cjs');
 const { findTool } = require('../../libexec/clode-hosttools.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
@@ -270,7 +270,7 @@ test('arCacheMismatchWarning is silent on agreement and loud on disagreement', (
 // seconds apart -- a negative control, proving this host can exhibit the defect so that the green
 // half is not vacuous. On a Debian-family host that premise is simply FALSE and always will be:
 // their binutils is configured --enable-deterministic-archives, so `ar qc` + `ranlib` already
-// zeroes every member-header timestamp. The header of scripts/ar-determinism.cjs has recorded
+// zeroes every member-header timestamp. The header of scripts/build/ar-determinism.cjs has recorded
 // that fact since the module was written; the control was never taught it, so the suite was
 // permanently red on ubuntu with nothing actually wrong.
 //
@@ -292,7 +292,7 @@ test('arCacheMismatchWarning is silent on agreement and loud on disagreement', (
 // "Dec 31 19:00 1969", so a /1970/ regex would be reading the reader's timezone, not the archive.
 // The bytes are the fact; the listing is a rendering of it.
 //
-// WHY THIS IS IN THE TEST and not in scripts/ar-determinism.cjs, where every other pure decision
+// WHY THIS IS IN THE TEST and not in scripts/build/ar-determinism.cjs, where every other pure decision
 // in this feature lives: nothing in `clode build` calls it. It exists so the control can prove
 // its own premise, which makes it test apparatus. The first cut DID put it in the module, and
 // test/ci/guards-population.test.cjs's production ratchet fired -- a production file that derives a
@@ -1134,7 +1134,7 @@ const archiveOverrideGuard = defineGuard({
           return;
         }
         findings.push(`${f.path}:${i + 1}: shadows the cache-level archive rule, so this `
-          + `subproject's archives opt out of scripts/ar-determinism.cjs: ${line.trim()}`);
+          + `subproject's archives opt out of scripts/build/ar-determinism.cjs: ${line.trim()}`);
       });
     }
     return { findings, examined: files.length };

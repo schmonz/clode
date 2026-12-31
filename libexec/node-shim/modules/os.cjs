@@ -80,7 +80,7 @@ module.exports = {
   // os.machine(): uname's machine, as node answers it ("x86_64" on x86_64 Linux, "arm64" on Apple silicon), from the
   // engine's __tjs_uname (txiki-uname-global.patch). It was process.arch, which is not the same string ("x64"): the
   // node-shim differential on linux-x64-musl read node "x86_64", quaude "x64" (2026-11-21). An engine without it is
-  // REFUSED by name, never answered from a guessed arch-to-machine table (scripts/engine-api-floor.cjs).
+  // REFUSED by name, never answered from a guessed arch-to-machine table (scripts/build/engine-api-floor.cjs).
   machine: () => {
     const u = identity.uname();
     if (!u) {

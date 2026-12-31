@@ -1,7 +1,7 @@
 'use strict';
 // gate 3 — CI names a STEP ID, and cannot invent one OR route around one.
 //
-// WHY THIS EXISTS. scripts/build-graph.cjs is the one declaration of what building this
+// WHY THIS EXISTS. scripts/build/build-graph.cjs is the one declaration of what building this
 // repo does, and a declaration CI routes around is prose. A call site in a workflow or a
 // composite action that spells out a command instead of naming a step is a step the graph
 // never hears about: it can be added, changed or dropped with the graph, the generated
@@ -24,14 +24,14 @@
 // WHAT UNBLOCKED (2). Six call sites shared ONE blocker: `--only engine.compile` selected
 // that step AND its transitive `needs`, so naming it would have dragged engine.bytecode and
 // engine.source into an alpine container, a cross image or a VM guest that cannot run a
-// source phase at all. `--needs assume` (scripts/build-runner.cjs) runs the named step
+// source phase at all. `--needs assume` (scripts/build/build-runner.cjs) runs the named step
 // alone while still refusing an absent declared input, so those machines can name the step
 // they really run. The sites converted; the rule belongs here now.
 //
 // WHICH COMMANDS COUNT, AND WHY IT IS NOT A LIST. The programs the engine phase shells out
 // to are OBSERVED from the graph -- each engine step's `run` is driven with a recording
 // exec, on both platforms, and what it spawns is the answer (build-graph.cjs's
-// observedNodeRouteFindings). So `scripts/build-tjs-boot.sh` and `scripts/build-tjs.cjs`
+// observedNodeRouteFindings). So `scripts/build/build-tjs-boot.sh` and `scripts/build-tjs.cjs`
 // are never written down here: rename either one, or route the engine phase through a third
 // program, and this rule moves with it instead of quietly matching nothing. "Derived, never
 // declared" is doctrine in this repo because a hand-maintained list of call sites has gone
@@ -61,7 +61,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const G = require('../../scripts/build-graph.cjs');
+const G = require('../../scripts/build/build-graph.cjs');
 
 const repo = path.join(__dirname, '../..');
 const CI_DIR = '.github';
@@ -81,7 +81,7 @@ const quote = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // developer's filesystem and nowhere else -- which makes the `files.length >= 3` assertion
 // below weaker than it reads, and would make any future count of "how many CI files are
 // there" answer differently on this mac than in CI. The same one-line exclusion
-// scripts/engine-recipe.cjs and scripts/build-graph.cjs's libexec walk already make.
+// scripts/engine-recipe.cjs and scripts/build/build-graph.cjs's libexec walk already make.
 function ciYamlFiles(root) {
   const out = [];
   const walk = (dir) => {
@@ -117,7 +117,7 @@ function directCommands() {
   const steps = G.steps();
   const ctx = G.defaultContext();
   return {
-    programs: ['scripts/build-runner.cjs', ...phaseCommands(steps, ctx, 'engine'),
+    programs: ['scripts/build/build-runner.cjs', ...phaseCommands(steps, ctx, 'engine'),
       ...phaseCommands(steps, ctx, 'bundle')],
     bootstrap: phaseCommands(steps, ctx, 'blobulate'),
   };
@@ -236,7 +236,7 @@ const GUARD = defineGuard({
   control: () => ({
     files: [{
       rel: 'control.yml',
-      text: '        run: scripts/build-runner.cjs --only fabricated.step\n'
+      text: '        run: scripts/build/build-runner.cjs --only fabricated.step\n'
         + `        ./${G.ENTRY_REL} --only also.fabricated\n`
         + '        run: node scripts/build-tjs.cjs --regen-only\n',
     }],
@@ -252,7 +252,7 @@ guardTests(GUARD);
 // ---- the extractor itself, which the guard can only be as good as --------------------------
 
 test('gate 3: a comment naming the idiom is not a call site, but the same line without # is', () => {
-  for (const caller of [`./${G.ENTRY_REL}`, 'scripts/build-runner.cjs']) {
+  for (const caller of [`./${G.ENTRY_REL}`, 'scripts/build/build-runner.cjs']) {
     assert.deepStrictEqual(stepIdsNamedBy(`        # ${caller} --only ${G.ROOT_ID}\n`, G.ENTRY_REL), [],
       `a comment quoting \`${caller} --only <id>\` was counted as a call site`);
     assert.deepStrictEqual(stepIdsNamedBy(`        ${caller} --only ${G.ROOT_ID}\n`, G.ENTRY_REL), [G.ROOT_ID],
@@ -295,7 +295,7 @@ test('gate 3: the commands it refuses are OBSERVED from the graph, not written d
     `the win32 entry point is not among the observed commands: ${commands.programs.join(', ')}`);
   assert.ok(commands.programs.some((c) => /build-tjs-boot\.sh$/.test(c)),
     `the POSIX wrapper is not among the observed commands: ${commands.programs.join(', ')}`);
-  assert.ok(commands.programs.includes('scripts/build-clode-main.mjs'));
+  assert.ok(commands.programs.includes('scripts/build/build-clode-main.mjs'));
   assert.ok(commands.bootstrap.includes('scripts/stage0.mjs'));
 });
 
@@ -322,9 +322,9 @@ function planted(rel, line) {
 }
 
 for (const command of [
-  'node scripts/build-clode-main.mjs',
+  'node scripts/build/build-clode-main.mjs',
   'node scripts/stage0.mjs bootstrap --out builder',
-  'node scripts/build-runner.cjs --only engine.compile',
+  'node scripts/build/build-runner.cjs --only engine.compile',
   'node ".\\scripts\\stage0.mjs" \\\n          bootstrap',
 ]) {
   test(`gate 3: workflows and composite actions reject ${command}`, () => {
@@ -337,7 +337,7 @@ for (const command of [
 
 test('gate 3: oracle subjects and the NetBSD toolchain are independent of builder assembly', () => {
   for (const command of ['node scripts/stage0.mjs build naude', 'node scripts/stage0.mjs fetch node',
-    './build.sh -m atari tools', './build.sh --only bundle.clode-main', '# node scripts/build-runner.cjs']) {
+    './build.sh -m atari tools', './build.sh --only bundle.clode-main', '# node scripts/build/build-runner.cjs']) {
     assert.deepStrictEqual(planted(actions[0], command), []);
   }
 });
@@ -362,7 +362,7 @@ test('gate 3: nested local actions outside .github are inspected, including acti
   for (const [rel, text] of [
     ['.github/workflows/start.yml', '- uses: "./ci/first"'],
     ['ci/first/action.yaml', '- { uses: ./ci/second }'],
-    ['ci/second/action.yml', '- run: node scripts/build-clode-main.mjs'],
+    ['ci/second/action.yml', '- run: node scripts/build/build-clode-main.mjs'],
   ]) {
     const file = path.join(root, rel);
     fs.mkdirSync(path.dirname(file), { recursive: true });

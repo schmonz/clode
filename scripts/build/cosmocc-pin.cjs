@@ -20,7 +20,7 @@
 // final name is only ever written after verification, so a cache can never capture
 // an unverified zip. All mirrors failing is a refusal that names every attempt.
 //
-// The CI cache key is derived from this file (`node scripts/cosmocc-pin.cjs
+// The CI cache key is derived from this file (`node scripts/build/cosmocc-pin.cjs
 // cache-key`), not spelled in YAML, so a pin bump cannot restore the old toolchain.
 
 const fs = require('node:fs');

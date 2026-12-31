@@ -22,7 +22,7 @@
 // scripts/canonical-name.cjs, deliberately separate; and the carve's own constant-folded platform constants are
 // the bundle's (see carve-platform-constant-folding), not answered here.
 //
-// THE OLDER ENGINE. The bootstrap engine (scripts/bootstrap-engine.manifest.json's v0.20260831.1) predates
+// THE OLDER ENGINE. The bootstrap engine (scripts/build/bootstrap-engine.manifest.json's v0.20260831.1) predates
 // __tjs_uname and still runs node-shim for the build, which reads process.arch. On it arch takes the route it always
 // took (`uname -m` spawned, PROCESSOR_ARCHITECTURE on win32: the same answers, slower, so not refused and not
 // logged); type() maps the platform; release() and version() answer '' as they always did; machine() is refused

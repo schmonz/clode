@@ -47,7 +47,7 @@ const identity = require('../internal/identity.cjs');
 // It matters: without a real uid, quaude's per-uid tmp dir (`/private/tmp/claude-<uid>`) differed from naude's and
 // node's on the same machine (test/shim/node-shim-getuid.test.cjs's tmpdir-divergence-closes assertion).
 //
-// getuid alone has a fallback, because the build host's older engine (scripts/bootstrap-engine.manifest.json) reaches
+// getuid alone has a fallback, because the build host's older engine (scripts/build/bootstrap-engine.manifest.json) reaches
 // it and predates the patch: tjs.system.userInfo.userId, uv_os_get_passwd over getpwuid_r(getuid()), the same real uid,
 // with that fact appended to CLODE_ENGINE_FLOOR_LOG. (It spawned `id -u` past that; no libuv engine lacks userInfo.)
 // geteuid, getgid and getegid had no answer at all before the patch, so an engine without it is refused by name.
@@ -239,7 +239,7 @@ function makePipedStdin() {
 // __tjs_getenv (txiki-getenv-global.patch) answers undefined without throwing. An engine without it keeps the slow
 // read through tjs.env: the same answers, slower. NOT logged to CLODE_ENGINE_FLOOR_LOG: the build host (the last
 // release's engine) reads process.env on every run, and a working route that only costs time is not a refusal
-// (scripts/engine-api-floor.cjs says so, and holds the shipped engine to it).
+// (scripts/build/engine-api-floor.cjs says so, and holds the shipped engine to it).
 const envGet = typeof globalThis.__tjs_getenv === 'function' ? globalThis.__tjs_getenv : (k) => tjs.env[k];
 
 module.exports = {
@@ -461,7 +461,7 @@ module.exports = {
   // process.resourceUsage(): libuv's uv_getrusage, as node answers it (node_process_methods.cc ResourceUsage), from
   // the engine's __tjs_getrusage (txiki-rusage-global.patch), which already uses node's field names and units. 2.1.330's
   // event-loop-stall sampler calls it; missing, every run logged "process.resourceUsage() failed: not a function"
-  // (CI 44945260530, Windows agentic legs). An engine without it is REFUSED by name (scripts/engine-api-floor.cjs).
+  // (CI 44945260530, Windows agentic legs). An engine without it is REFUSED by name (scripts/build/engine-api-floor.cjs).
   resourceUsage: () => engineRusage('process.resourceUsage()'),
   // Event registry: process EventEmitter surface (Task 4 wall): the -p boot
   // registers handlers and calls process.removeAllListeners('warning'). A real
@@ -614,7 +614,7 @@ module.exports.execve = execve;
 // AN ENGINE WITHOUT __tjs_libc READS undefined. An enumerable getter, as node's is, answering undefined on an older
 // engine: what it read before 2026-11-23, so every reader (`process.report?.getReport`, `process.report && ...`)
 // takes the path it always took and nothing is refused. That keeps the build host's behaviour unchanged
-// (platform-tag runs on the LAST release's engine). scripts/engine-api-floor.cjs holds every shipped engine to it.
+// (platform-tag runs on the LAST release's engine). scripts/build/engine-api-floor.cjs holds every shipped engine to it.
 let reportObject;
 function makeReport() {
   const settings = { directory: '', filename: '', compact: false, excludeNetwork: false, signal: 'SIGUSR2',

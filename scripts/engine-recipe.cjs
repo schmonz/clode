@@ -40,7 +40,7 @@
 //
 // COMMONJS, AND IT HAS TO STAY THAT WAY. This was ESM until 2026-09-21, and that
 // one fact made a node-free developer build impossible. The build graph
-// (scripts/build-graph.cjs) DERIVES `engine.source`s inputs and count, and
+// (scripts/build/build-graph.cjs) DERIVES `engine.source`s inputs and count, and
 // `engine.compile`s inputs, from this file; the developer entry point runs that
 // graph under tjs through libexec/node-shim/loader.cjs, which is a CommonJS host.
 // `import.meta` outside Module goal is an EARLY PARSE ERROR, so an ESM recipe
@@ -86,11 +86,11 @@ const FILES = [
   'scripts/build-tjs.cjs',
   // build-tjs.cjs is not a monolith: it requires SIX modules directly, and
   // those modules ARE the engine orchestration now, not helpers beside it.
-  // scripts/tjs-source-reset.cjs decides what "pristine" means BEFORE a
-  // single patch applies. scripts/engine-api-floor.cjs generates the sanity
+  // scripts/build/tjs-source-reset.cjs decides what "pristine" means BEFORE a
+  // single patch applies. scripts/build/engine-api-floor.cjs generates the sanity
   // check that would have caught the moduleMeta bug (see ci-guest-bake.sh
   // below) anywhere it now runs, not just in the one place it was first
-  // hand-written. scripts/build-depscan.cjs and scripts/depscan-verdict.cjs
+  // hand-written. scripts/build/build-depscan.cjs and scripts/build/depscan-verdict.cjs
   // together are the hermeticity gate the build refuses to skip. Only the
   // pre-split entry point was ever named here, which is the same
   // one-recipe-two-lists disease this file exists to end — just with the
@@ -100,29 +100,29 @@ const FILES = [
   // while moving no recipe hash — so the cache would restore an engine built,
   // or "verified" as sound, by a different recipe than the one now in the
   // tree.
-  'scripts/tjs-source-reset.cjs',
-  'scripts/engine-api-floor.cjs',
-  'scripts/build-depscan.cjs',
-  'scripts/depscan-verdict.cjs',
+  'scripts/build/tjs-source-reset.cjs',
+  'scripts/build/engine-api-floor.cjs',
+  'scripts/build/build-depscan.cjs',
+  'scripts/build/depscan-verdict.cjs',
   // ADDED 2026-09-19 (review). The first pass at this list said "the four modules
   // build-tjs.cjs requires directly" when there were SIX, so the list was wrong by its
-  // own stated rule on the day it was written. scripts/ccache-launcher.cjs decides what
+  // own stated rule on the day it was written. scripts/build/ccache-launcher.cjs decides what
   // COMPILER INVOCATION the engine is built with (it was added one commit earlier on the
   // same branch); scripts/platform-tag.cjs decides where the vendor checkout, the build
   // dir and the output live. Neither moved a recipe hash. test/runtimes/tjs/engine-recipe.test.cjs now
   // DERIVES this sublist from build-tjs.cjs's own require graph instead of trusting a
   // third hand-count -- a new require goes red there the moment it is added.
-  'scripts/ccache-launcher.cjs',
+  'scripts/build/ccache-launcher.cjs',
   'scripts/platform-tag.cjs',
-  // ADDED 2026-09-19. scripts/ar-determinism.cjs decides whether cmake gets deterministic
+  // ADDED 2026-09-19. scripts/build/ar-determinism.cjs decides whether cmake gets deterministic
   // ARCHIVE rules (`ar qcD` / `ranlib -D`) or rides ZERO_AR_DATE instead -- i.e. whether two
   // builds of identical objects produce the same .a files and therefore the same linked
   // engine. Edit it and what the engine is assembled from changes; it is engine source by
   // exactly the argument ccache-launcher.cjs is. The derived check in
   // test/runtimes/tjs/engine-recipe.test.cjs named it the moment build-tjs.cjs required it, which is the
   // ratchet doing its job rather than a third hand-count catching up.
-  'scripts/ar-determinism.cjs',
-  // ADDED 2026-09-20. scripts/bundle-inputs-gate.cjs decides whether the source phase is
+  'scripts/build/ar-determinism.cjs',
+  // ADDED 2026-09-20. scripts/build/bundle-inputs-gate.cjs decides whether the source phase is
   // ALLOWED TO RUN AT ALL: it derives what the JS bundle step needs (the pinned esbuild,
   // and txiki's own dependency tree, which esbuild bundles INTO the engine) and refuses a
   // checkout that lacks it. Widen its derivation and a tree that used to build is refused;
@@ -130,8 +130,8 @@ const FILES = [
   // built from changes. Same argument as ar-determinism.cjs above, and the derived check in
   // test/runtimes/tjs/engine-recipe.test.cjs named it the same way: the moment build-tjs.cjs required
   // it, without anyone remembering to.
-  'scripts/bundle-inputs-gate.cjs',
-  // ADDED 2026-09-20. scripts/provision-bundle-inputs.sh is what PUTS the JS bundle step's
+  'scripts/build/bundle-inputs-gate.cjs',
+  // ADDED 2026-09-20. scripts/build/provision-bundle-inputs.sh is what PUTS the JS bundle step's
   // inputs on disk when npm is not available: the pinned esbuild binary and txiki's own
   // bundled dependency tree, both of which esbuild links INTO the engine. It is the
   // sibling half of bundle-inputs-gate.cjs above — that file decides whether the source
@@ -145,24 +145,24 @@ const FILES = [
   // SPAWNED, so that ratchet is structurally blind to it and this entry is a deliberate
   // hand-add. Recorded here rather than silently, because "the derivation found it" is the
   // property that makes the rest of this list trustworthy and this line does not have it.
-  'scripts/provision-bundle-inputs.sh',
+  'scripts/build/provision-bundle-inputs.sh',
   // ADDED 2026-12-27: its caller, split out of build-tjs.cjs. It decides what is asked for, that
   // nothing else installs them, and, on Windows, what npm is told and what is accepted from it.
-  'scripts/provision-bundle-inputs.cjs',
-  // ADDED 2026-09-20. scripts/file-prefix-map.cjs decides whether the absolute path a
+  'scripts/build/provision-bundle-inputs.cjs',
+  // ADDED 2026-09-20. scripts/build/file-prefix-map.cjs decides whether the absolute path a
   // build ran from is REWRITTEN OUT of the objects (-ffile-prefix-map, or the older
   // -fdebug-prefix-map/-fmacro-prefix-map pair, or nothing on a compiler that takes
   // neither). Those are compile flags: edit this file and every object the engine is
   // assembled from changes byte-for-byte. Exactly the argument that put
   // ccache-launcher.cjs and ar-determinism.cjs here, and the derived check in
   // test/runtimes/tjs/engine-recipe.test.cjs named it the moment build-tjs.cjs required it.
-  'scripts/file-prefix-map.cjs',
-  // ADDED 2026-11-19. scripts/cosmocc-pin.cjs holds the cosmocc toolchain pin (version +
+  'scripts/build/file-prefix-map.cjs',
+  // ADDED 2026-11-19. scripts/build/cosmocc-pin.cjs holds the cosmocc toolchain pin (version +
   // sha256) the cosmo leg compiles with — it moved out of build-tjs.cjs to gain an
   // ordered mirror list and a derived CI cache key. Re-pin it and the cosmo engine is
   // built by a different compiler; the derived check named it the moment build-tjs.cjs
   // required it.
-  'scripts/cosmocc-pin.cjs',
+  'scripts/build/cosmocc-pin.cjs',
   // ADDED 2026-11-27. libexec/version-compare.cjs answers build-tjs.cjs's "is this cmake
   // 3.23 or newer?", which decides whether configure gets -DCMAKE_IGNORE_PREFIX_PATH, i.e.
   // whether a package-manager prefix may shadow a vendored dep in the engine. It replaced a
@@ -170,9 +170,9 @@ const FILES = [
   // hashed; moving the arithmetic out must not un-hash it. It is require-free and rarely
   // edited, so the cache-invalidation cost is small. The derived check named it.
   'libexec/version-compare.cjs',
-  // ADDED 2026-12-14. scripts/patch-hunks.cjs decides whether a patch may apply at all (a hunk that would be placed by
+  // ADDED 2026-12-14. scripts/build/patch-hunks.cjs decides whether a patch may apply at all (a hunk that would be placed by
   // git apply's nearest-match search among look-alikes is refused), so it gates which tree the engine is built from.
-  'scripts/patch-hunks.cjs',
+  'scripts/build/patch-hunks.cjs',
   // The netbsd-sparc in-guest ENGINE bake recipe. It is engine source for that
   // leg in the most literal sense — it IS the compile — yet an edit to it moved
   // nothing, so the tjs cache happily restored an engine built by a DIFFERENT
@@ -201,8 +201,8 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 // THE WORKING TREE LISTS ITSELF. This used to be `git ls-files`, and the recipe
 // was therefore defined as "the TRACKED engine sources". That was one word of
 // precision bought at a price nobody had measured: the build graph
-// (scripts/build-graph.cjs) DERIVES engine.compile's declared inputs from this
-// expansion, and scripts/build-runner.cjs checks declared inputs BEFORE the step
+// (scripts/build/build-graph.cjs) DERIVES engine.compile's declared inputs from this
+// expansion, and scripts/build/build-runner.cjs checks declared inputs BEFORE the step
 // runs — so every machine that compiles the engine had to be able to run `git`,
 // against a repository git was willing to talk about. Three classes of machine in
 // this repo's own matrix cannot:
@@ -315,6 +315,11 @@ function gitSource(rev, root = repoRoot()) {
     execFileSync('git', ['-C', root, ...args], { maxBuffer: 256 * 1024 * 1024, ...opts });
   return {
     label: `git ${rev}`,
+    // Only a committed pre-move tree may use flat build paths. Choose once
+    // for the whole recipe so a missing input never borrows a stale sibling.
+    recipeFiles() {
+      return this.has('scripts/build') ? FILES : FILES.map(p => p.replace('scripts/build/', 'scripts/'));
+    },
     list(dir) {
       let out;
       // --full-tree: paths (and the pathspec) are root-relative regardless of cwd.
@@ -340,7 +345,7 @@ function globToRe(basename) {
 // Expand FILES against a source. A pattern that matches NOTHING is fatal, not
 // empty: silently hashing fewer files is exactly the blindness this exists to
 // remove — a typo'd glob would make every tree look identical.
-function expand(src, patterns = FILES) {
+function expand(src, patterns = src.recipeFiles ? src.recipeFiles() : FILES) {
   const out = new Set();
   for (const pat of patterns) {
     let matched = [];
@@ -365,13 +370,13 @@ function expand(src, patterns = FILES) {
 // sizes, no cwd, no path separators from the host. The path is folded into the
 // digest alongside its content so that ADDING or REMOVING a file moves the hash
 // even when the remaining bytes are unchanged.
-function recipeDetail(src = worktreeSource(), patterns = FILES) {
+function recipeDetail(src = worktreeSource(), patterns) {
   const files = expand(src, patterns).map((p) => ({ path: p, sha: sha256(src.read(p)) }));
   const hash = sha256(files.map((f) => `${f.path} ${f.sha}\n`).join(''));
   return { hash, files };
 }
 
-function recipe(src = worktreeSource(), patterns = FILES) {
+function recipe(src = worktreeSource(), patterns) {
   return recipeDetail(src, patterns).hash;
 }
 

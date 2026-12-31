@@ -23,9 +23,9 @@ function fixture(t, runtime, variant) {
   const first = tjs ? 'txiki-z.patch' : '0001-z.patch';
   const second = tjs ? 'txiki-a.patch' : '0002-a.patch';
   const write = (name, text) => fs.writeFileSync(path.join(patches, name), text);
-  fs.mkdirSync(scripts);
+  fs.mkdirSync(path.join(scripts, 'build'), { recursive: true });
   fs.mkdirSync(patches, { recursive: true });
-  for (const name of ['runtime-patches.mjs', 'patch-hunks.cjs']) {
+  for (const name of ['runtime-patches.mjs', 'build/patch-hunks.cjs']) {
     fs.copyFileSync(path.join(__dirname, '../scripts', name), path.join(scripts, name));
   }
   fs.mkdirSync(src);

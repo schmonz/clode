@@ -7,7 +7,7 @@
 // hand-maintained lists (NODE_CONSTANTS, engine-recipe.cjs's FILES, the BACKLOG prose about
 // the build) and, earlier today, to a single WORD: a step was renamed in one place and the
 // generated text that quoted it was never regenerated. So the page is derived from
-// scripts/build-graph.cjs, and gate 4 below is what makes "derived" true: the committed
+// scripts/build/build-graph.cjs, and gate 4 below is what makes "derived" true: the committed
 // bytes must be exactly what the renderer emits today, or the suite is red and names the
 // file as stale.
 //
@@ -23,7 +23,7 @@ const path = require('node:path');
 
 const { defineGuard, guardTests } = require('../guard.cjs');
 const R = require('../../scripts/gen/render-build-graph.cjs');
-const G = require('../../scripts/build-graph.cjs');
+const G = require('../../scripts/build/build-graph.cjs');
 
 const repo = path.join(__dirname, '../..');
 
@@ -92,8 +92,8 @@ test('displayPath refuses a path it cannot name symbolically', () => {
   const ctx = R.renderContext();
   assert.throws(() => R.displayPath(ctx, '/somewhere/else/entirely'),
     /none of the repo, the engine checkout, the engine or the toolchain/);
-  assert.strictEqual(R.displayPath(ctx, path.join(repo, 'scripts', 'build-graph.cjs')),
-    'scripts/build-graph.cjs');
+  assert.strictEqual(R.displayPath(ctx, path.join(repo, 'scripts', 'build', 'build-graph.cjs')),
+    'scripts/build/build-graph.cjs');
 });
 
 // THE 42-vs-40 COLLAPSE, as a control, driven with the exact wrong input. canonical-name.cjs

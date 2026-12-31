@@ -12,7 +12,7 @@
 // wherever it can answer synchronously (under node, and under tjs on an engine with the engine's
 // miniz behind __tjs_zlib_sync, engine/patches/txiki-zlib-sync.patch), and the WHATWG
 // DecompressionStream, asynchronous, on an engine without it. The second is not a nicety: the
-// engine build runs on the pinned BOOTSTRAP engine (scripts/bootstrap-engine.sh, v0.20260831.1),
+// engine build runs on the pinned BOOTSTRAP engine (scripts/build/bootstrap-engine.sh, v0.20260831.1),
 // which predates that patch, and the cosmo leg extracts its cosmocc zip there (CI run 46018235655:
 // "this engine has no __tjs_zlib_sync ... so zlib.crc32 cannot answer"). So extraction is async
 // (extractArchive and gunzip return promises), while the readers and the writer stay synchronous

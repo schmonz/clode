@@ -10,7 +10,7 @@ const path = require('node:path');
 const { depscanExe, runDepscan } = require('../lib/depscan-build.cjs');
 const { stripComments } = require('../lib/strip-comments.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { parseDepscan } = require('../../scripts/depscan-verdict.cjs');
+const { parseDepscan } = require('../../scripts/build/depscan-verdict.cjs');
 
 const repo = path.join(__dirname, '../..');
 
@@ -52,7 +52,7 @@ const buildDepscanHostNative = defineGuard({
     // inside their own header). stripComments() preserves string literals (where the
     // real -DCMAKE_TOOLCHAIN_FILE=... argument would live) and blanks only comments,
     // so a prose mention is not a violation but an actual argument still is.
-    const src = fs.readFileSync(path.join(repo, 'scripts/build-depscan.cjs'), 'utf8');
+    const src = fs.readFileSync(path.join(repo, 'scripts/build/build-depscan.cjs'), 'utf8');
     return { code: stripComments(src) };
   },
   scan({ code }) {
@@ -84,14 +84,14 @@ function scanFixture(buf, name = 'fixture.bin') {
   const f = path.join(dir, name);
   fs.writeFileSync(f, buf);
   const r = runDepscan([f]);
-  // Parse with the PRODUCTION parser (scripts/depscan-verdict.cjs), not an
+  // Parse with the PRODUCTION parser (scripts/build/depscan-verdict.cjs), not an
   // ad-hoc split('\n'). Incident: CI run 35284845847 (windows-latest), 13
   // tests red — Windows opens depscan's stdout in TEXT mode, so every '\n'
   // the C program writes arrives here as '\r\n'; splitting on '\n' alone left
   // a trailing '\r' glued to the last field of every line ('libc.so.6\r' vs
   // 'libc.so.6'). parseDepscan already tolerates this (it .trim()s each
   // line), because production reads real depscan output on real Windows
-  // every day — scripts/depscan-verdict.cjs:59. A test that parses
+  // every day — scripts/build/depscan-verdict.cjs:59. A test that parses
   // differently from production can disagree with it, which is exactly what
   // happened: production was right and the test was wrong, and the test is
   // what went red. Routing through the real parser removes the whole

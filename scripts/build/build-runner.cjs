@@ -1,5 +1,5 @@
 'use strict';
-// build-runner — runs the build FROM scripts/build-graph.cjs, checking every step's
+// build-runner — runs the build FROM scripts/build/build-graph.cjs, checking every step's
 // declared boundary.
 //
 // WHY THIS EXISTS. The graph is a declaration, and a declaration nothing executes is prose
@@ -28,7 +28,7 @@
 //
 // COMMONJS, NO ESM SYNTAX, NO TOP-LEVEL await, NO import.meta — same Global Constraint, and
 // the same cautionary case (scripts/stage0.mjs), as build-graph.cjs's own header states:
-// the developer build resolves a tjs through scripts/bootstrap-engine.sh and runs THIS FILE
+// the developer build resolves a tjs through scripts/build/bootstrap-engine.sh and runs THIS FILE
 // under it on machines with no node at all, and `import.meta` outside Module goal is an
 // EARLY parse error, so an ESM runner could not load far enough to report its own failure.
 // Pinned by actually booting it under the shim (test/build/build-graph.test.cjs), not by linting
@@ -58,7 +58,7 @@ const G = require('./build-graph.cjs');
 // Lazily required, like build-graph.cjs's ESM sources: merely loading this module must stay
 // cheap and node-free.
 function traceLogPath(env) {
-  return require('../libexec/clode-paths.cjs').traceLog(env);
+  return require('../../libexec/clode-paths.cjs').traceLog(env);
 }
 
 // WHICH ENGINE PRODUCED THIS NUMBER. build-trace.cjs refuses a run with no interpreter
@@ -122,7 +122,7 @@ function derive(step, what, fn) {
   } catch (e) {
     const err = new Error(`build-runner: ${step.id} could not resolve its declared ${what}: `
       + `${(e && e.message) || e}. The graph DERIVES that answer from another source of truth `
-      + '(see scripts/build-graph.cjs) rather than listing it, so this is that source refusing '
+      + '(see scripts/build/build-graph.cjs) rather than listing it, so this is that source refusing '
       + 'or unreachable — not a missing file. If the message names `import.meta`, the engine '
       + 'running this build cannot host scripts/engine-recipe.cjs (ESM) through the CJS '
       + 'node-shim loader: run the graph under node, or name a step outside the engine phase.');
@@ -151,7 +151,7 @@ function checkInputs(step, paths, existsFn, needs) {
         + 'not arrive, so fix the sync (or drop --needs assume and let this machine build '
         + 'it), rather than assuming harder.'
       : `Run the step that produces it (see \`needs\` for ${step.id} in `
-        + 'scripts/build-graph.cjs), or fix the declaration if that path is no longer an '
+        + 'scripts/build/build-graph.cjs), or fix the declaration if that path is no longer an '
         + 'input.'));
 }
 
@@ -163,7 +163,7 @@ function checkOutputs(step, paths, existsFn) {
     + ' — the step exited without error and did not produce what it promises. An exit status '
     + 'is a claim about a process; this is a claim about the artifact the NEXT step consumes, '
     + 'and only the second one caught a producer that had quietly stopped emitting a file. '
-    + 'Fix the step, or fix its `outputs` in scripts/build-graph.cjs if it no longer writes that.');
+    + 'Fix the step, or fix its `outputs` in scripts/build/build-graph.cjs if it no longer writes that.');
 }
 
 // Content receipts for a complete local build. Persist hashes, epoch and scratch basename.
@@ -171,7 +171,7 @@ function checkOutputs(step, paths, existsFn) {
 // rely on the receipt for the existence checks at each step boundary.
 function snapshot(paths, env = process.env) {
   const { createHash } = require('node:crypto');
-  const { findTool } = require('../libexec/clode-hosttools.cjs');
+  const { findTool } = require('../../libexec/clode-hosttools.cjs');
   const { execFileSync } = require('node:child_process');
   const os = require('node:os');
   const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -259,7 +259,7 @@ function snapshot(paths, env = process.env) {
   }
   // Resolve THIS under the actual bundle Node. The tjs shim reports an emulated
   // Node version, which can name a different toolchain directory.
-  const toolchain = paths.toolchain || require('./platform-tag.cjs').toolchainDir(paths.repo);
+  const toolchain = paths.toolchain || require('../platform-tag.cjs').toolchainDir(paths.repo);
   return {
     engineKey, bundleKey, assemblyKey,
     engine: cmakeRoot && outputs([paths.checkout, ...revisions, ...paths.compiled, ...configured]),
@@ -273,7 +273,7 @@ function snapshot(paths, env = process.env) {
 // One receipt per checkout. Only the digest of its path goes into the cache.
 function receiptPath(repo, env) {
   const id = require('node:crypto').createHash('sha256').update(path.resolve(repo)).digest('hex');
-  return require('./build-scratch.cjs').buildPath('graph-' + id, 'receipt.json', { env });
+  return require('../build-scratch.cjs').buildPath('graph-' + id, 'receipt.json', { env });
 }
 
 function reuseFor(o, ctx, plan, log) {
@@ -289,7 +289,7 @@ function reuseFor(o, ctx, plan, log) {
   // A persistent CMake option can survive even a successful reconfigure.
   // Consult the previous directory only during validation. On every miss
   // all three engine steps share a NEW directory, including on probe errors.
-  const buildRoot = require('./build-scratch.cjs').cmakeBuildRoot(env);
+  const buildRoot = require('../build-scratch.cjs').cmakeBuildRoot(env);
   function freshRoot() {
     fs.mkdirSync(buildRoot, { recursive: true, mode: 0o700 });
     return fs.mkdtempSync(path.join(buildRoot, 'graph-'));
@@ -314,7 +314,7 @@ function reuseFor(o, ctx, plan, log) {
     }
     // Hash the large checkout in one call using the Node already required
     // for the bundle. No application environment or paths in shell code.
-    const script = 'const runner = require("./scripts/build-runner.cjs");'
+    const script = 'const runner = require("./scripts/build/build-runner.cjs");'
       + 'process.stdout.write(JSON.stringify(runner.snapshot(JSON.parse(process.argv[1]))))';
     return JSON.parse(require('node:child_process').execFileSync('node',
       ['-e', script, JSON.stringify(paths)], { cwd: ctx.repo, env, encoding: 'utf8' }));
@@ -516,7 +516,7 @@ function runGraph(opts) {
       try {
         let current = ctx;
         if (step.id === G.ROOT_ID) {
-          const { builderEnvironment } = require('../libexec/build-time.cjs');
+          const { builderEnvironment } = require('../../libexec/build-time.cjs');
           // Preserve lazy context fields and keep the source epoch local to bootstrap.
           const assembly = Object.create(ctx);
           assembly.env = builderEnvironment(ctx.repo, ctx.env, o.reproducible);
@@ -527,7 +527,7 @@ function runGraph(opts) {
         if (!reused && !o.graph && step.phase === 'engine' && (reuse || !ctx.env.CLODE_TJS_BUILD)) {
           current = Object.create(ctx);
           current.env = { ...ctx.env, CLODE_TJS_BUILD: reuse ? reuse.cmakeRoot
-            : require('./build-scratch.cjs').cmakeBuildRoot(ctx.env) };
+            : require('../build-scratch.cjs').cmakeBuildRoot(ctx.env) };
         }
         if (!reused) step.run(current);
         ms = nowFn() - started;
@@ -571,7 +571,7 @@ function runGraph(opts) {
     // turn a build's own outcome into a lie.
     if (!o.dryRun) {
       try {
-        require('../libexec/build-trace.cjs').appendRun(o.traceLog || traceLogPath(ctx.env), {
+        require('../../libexec/build-trace.cjs').appendRun(o.traceLog || traceLogPath(ctx.env), {
           steps: traceSteps,
           meta: {
             target: ctx.target,
@@ -595,7 +595,7 @@ const USAGE = [
   'usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]',
   '                        [--target <name>] [--runs-on <where>] [--reproducible] [--out PATH]',
   '',
-  '  Runs the build declared by scripts/build-graph.cjs, checking each step\'s declared',
+  '  Runs the build declared by scripts/build/build-graph.cjs, checking each step\'s declared',
   '  inputs before it runs and its declared outputs after.',
   '',
   '  build.sh resolves and probes the host engine first, even for --help or --plan.',

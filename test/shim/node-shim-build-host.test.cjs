@@ -1,6 +1,6 @@
 'use strict';
-// THE BUILD-HOST FLOOR, RE-MEASURED ON EVERY RUN. scripts/engine-api-floor.cjs lets the engine
-// that HOSTS the build (scripts/bootstrap-engine.sh's: the last release's) lack two bindings the
+// THE BUILD-HOST FLOOR, RE-MEASURED ON EVERY RUN. scripts/build/engine-api-floor.cjs lets the engine
+// that HOSTS the build (scripts/build/bootstrap-engine.sh's: the last release's) lack two bindings the
 // shipped engine must have, on the strength of a measurement: the build reads no Stats field but
 // `mode`, and never calls strerror. A measurement taken once is a claim. These rows re-take it,
 // on a stale stand-in (test/lib/stale-build-host.cjs), for everything that runs on that engine
@@ -122,7 +122,7 @@ const GRAPH_META_REACH = /__tjs_fs_sync|strerror|\brequire\(/g;
 function scanGraphMetaReach({ files }) {
   const findings = [];
   for (const { rel, src } of files) {
-    for (const m of src.matchAll(GRAPH_META_REACH)) findings.push(`${rel}: names ${m[0]} -- it now reaches the sync fs binding or node-shim; re-measure it against the build-host floor (scripts/engine-api-floor.cjs)`);
+    for (const m of src.matchAll(GRAPH_META_REACH)) findings.push(`${rel}: names ${m[0]} -- it now reaches the sync fs binding or node-shim; re-measure it against the build-host floor (scripts/build/engine-api-floor.cjs)`);
   }
   return { findings, examined: files.length };
 }

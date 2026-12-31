@@ -196,7 +196,7 @@ runs:
 
         # ---- ccache: which legs get the compiler launcher a LOCAL build already gets ---
         #
-        # scripts/ccache-launcher.cjs has enabled ccache on mere presence since it landed,
+        # scripts/build/ccache-launcher.cjs has enabled ccache on mere presence since it landed,
         # and scripts/build-tjs.cjs prints one `build-tjs: ccache: ...` line per build
         # saying which way that went. None of it was ever wired HERE: no workflow installed
         # ccache and none set or persisted a CCACHE_DIR, so a runner that happened to ship
@@ -229,7 +229,7 @@ runs:
         # silently absent from a list.
         #
         # WINDOWS IS OFF, and not as an afterthought: the two MSVC legs are the ones
-        # scripts/ccache-launcher.cjs DECLINES outright (partial, unverified MSVC support,
+        # scripts/build/ccache-launcher.cjs DECLINES outright (partial, unverified MSVC support,
         # on the legs that skip the object-grain reproducibility harness). Installing and
         # persisting a cache the launcher refuses to use is pure cost, so the decline is
         # respected here too instead of being worked around.
@@ -312,7 +312,7 @@ runs:
         EPOCH="$(node -p "require('./libexec/build-time.cjs').builderEnvironment(process.cwd(), process.env, true).SOURCE_DATE_EPOCH")"
         echo "epoch=$EPOCH" >> "$GITHUB_OUTPUT"
         # The leg's canonical <os>-<arch>, from the SAME vocabulary — it is the key into
-        # the templates pack, so scripts/bootstrap-engine.sh reads it as
+        # the templates pack, so scripts/build/bootstrap-engine.sh reads it as
         # CLODE_BOOTSTRAP_HOST_TARGET wherever the machine that runs the engine cannot name
         # itself. The alpine containers are exactly that case: a linux/386 container has
         # no qemu between it and an amd64 kernel, so `uname -m` there answers for the
@@ -328,8 +328,8 @@ runs:
       if: runner.os != 'Windows'
       shell: bash
       run: |
-        echo "tag=$(node -p "require('./scripts/bootstrap-engine.manifest.json').bootstrapTag")" >> "$GITHUB_OUTPUT"
-        echo "host-target=$(scripts/bootstrap-engine.sh --print-target)" >> "$GITHUB_OUTPUT"
+        echo "tag=$(node -p "require('./scripts/build/bootstrap-engine.manifest.json').bootstrapTag")" >> "$GITHUB_OUTPUT"
+        echo "host-target=$(scripts/build/bootstrap-engine.sh --print-target)" >> "$GITHUB_OUTPUT"
 
     # The cache key carries the BUILD ENVIRONMENT axes, not just the leg
     # name: guest-version varies per tier (ci = newest, release = oldest
@@ -373,7 +373,7 @@ runs:
         path: ${{ steps.mode.outputs.out }}
         key: tjs-${{ inputs.leg }}-${{ steps.axes.outputs.image }}-${{ inputs.guest-version }}-${{ inputs.macos-min }}-${{ inputs.macos-sdk }}-${{ inputs.cross-image }}-${{ inputs.cross-dockerfile }}-${{ steps.recipe.outputs.hash }}
 
-    # Default cache_root() from scripts/bootstrap-engine.sh. The manifest
+    # Default cache_root() from scripts/build/bootstrap-engine.sh. The manifest
     # tag and the host target identify the pinned, verified bytes.
     - name: Restore the bootstrap engine slice (every resolver host)
       if: runner.os != 'Windows'
@@ -543,7 +543,7 @@ runs:
     # the zip against the pin on every run, cached or not, so a stale cache can't poison
     # the build.
     #
-    # THE KEY IS DERIVED, from scripts/cosmocc-pin.cjs (version + sha prefix). It used
+    # THE KEY IS DERIVED, from scripts/build/cosmocc-pin.cjs (version + sha prefix). It used
     # to be the literal `cosmocc-4.0.2`, a second copy of the pin that a bump could leave
     # behind. WHY RUN 44460009323 MISSED: not the key — no cosmocc entry existed at all.
     # The only one ever listed (BACKLOG, 2026-09-21) was saved on refs/pull/45/merge,
@@ -559,8 +559,8 @@ runs:
       run: |
         # Assigned first: under bash -e a failing $(...) inside `echo` is swallowed and
         # would write an EMPTY key; a failing assignment fails the step.
-        KEY="$(node scripts/cosmocc-pin.cjs cache-key)"
-        ZIP="$(node scripts/cosmocc-pin.cjs zip)"
+        KEY="$(node scripts/build/cosmocc-pin.cjs cache-key)"
+        ZIP="$(node scripts/build/cosmocc-pin.cjs zip)"
         echo "key=$KEY" >> "$GITHUB_OUTPUT"
         echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
     - name: Cache the cosmocc toolchain (cosmo APE leg)
@@ -593,7 +593,7 @@ runs:
       if: steps.tjs-cache.outputs.cache-hit != 'true' && inputs.guest-platform == 'native' && inputs.cross-image == '' && inputs.cross-dockerfile == '' && inputs.netbsd-src == ''
       shell: bash
       env:
-        # The directory the restore/save pair above persists. scripts/ccache-launcher.cjs
+        # The directory the restore/save pair above persists. scripts/build/ccache-launcher.cjs
         # finds the BINARY on PATH by itself; this is the only half of the wiring the
         # build cannot infer, because ccache's own default lives under a cache home that
         # dies with the runner. Set on every native leg including the MSVC ones, where it
@@ -602,7 +602,7 @@ runs:
         # rejects outright, which is a failure waiting for the day the decline is lifted.
         CCACHE_DIR: ${{ steps.mode.outputs.ccachedir }}
         # AND THE VERDICT ITSELF, because the directory alone does not carry it.
-        # scripts/ccache-launcher.cjs opts IN on mere PRESENCE of the tool, so "CI did not
+        # scripts/build/ccache-launcher.cjs opts IN on mere PRESENCE of the tool, so "CI did not
         # install a ccache for this leg" was never the same statement as "this build uses
         # no ccache" — windows-latest ships one via Strawberry Perl and only the cl decline
         # stopped it there. This step serves BOTH legs the gate says no to (the MSVC ones
@@ -647,7 +647,7 @@ runs:
     # key as the host cache above — it is the same pinned slice either way.
     #
     # The `bootstrap/` segment in the middle is the RESOLVER's, not the cache root's:
-    # CLODE_CACHE is the root and scripts/bootstrap-engine.sh writes
+    # CLODE_CACHE is the root and scripts/build/bootstrap-engine.sh writes
     # $CLODE_CACHE/bootstrap/<tag>/<target>/tjs under it. Shipped for one wave without
     # it, which named a directory that never exists — actions/cache warns and stores
     # nothing, and the log reads exactly like a working cache while every run re-fetched
@@ -669,7 +669,7 @@ runs:
         # NO nodejs (node-removal-bootstrap-design.md §3 step 2 — the one flip in wave 1
         # that removes a node from a machine outright). scripts/build-tjs.cjs was this
         # container's SOLE node consumer, and it now runs under an engine
-        # scripts/bootstrap-engine.sh range-fetches out of the templates pack the last
+        # scripts/build/bootstrap-engine.sh range-fetches out of the templates pack the last
         # release published. curl replaces it: busybox wget is what alpine ships, and
         # this fetch turns on a Range header surviving GitHub's redirect to
         # objects.githubusercontent.com, which is not a thing to discover on eight legs
@@ -777,7 +777,7 @@ runs:
         CLODE_CACHE: ${{ github.workspace }}/.matrix/bootstrap-cache
       run: |
         set -euo pipefail
-        scripts/bootstrap-engine.sh > /dev/null
+        scripts/build/bootstrap-engine.sh > /dev/null
         ENG="$CLODE_CACHE/bootstrap/${{ steps.bootstrap-tag.outputs.tag }}/${{ steps.bootstrap-tag.outputs.host-target }}/tjs"
         # The resolver may legitimately answer with an engine that is NOT in this cache
         # (CLODE_TJS, or one this checkout already built) — on this leg neither exists,
@@ -922,7 +922,7 @@ runs:
       # class test/runtimes/tjs/build-tjs-no-node.test.cjs already proves with Node absent from PATH.
       # CLODE_TJS_OUT below is the m68k OUTPUT DIRECTORY and is empty on a tjs-cache miss
       # (which is the only time this step runs), so it is never mistaken for a candidate
-      # engine — see scripts/bootstrap-engine.sh's is_engine_file.
+      # engine — see scripts/build/bootstrap-engine.sh's is_engine_file.
       #
       # A STEP ID + --needs assume (runner-step-mode, 2026-09-21): the source phase ran on
       # this same runner in the step far above, and only the COMPILER this step drives is
@@ -1007,12 +1007,12 @@ runs:
         # unconditionally onto a PRISTINE clone, so a second --source-only over the
         # patched tree fails at the first patch". That stopped being true when
         # ensureCheckout started calling resetCheckoutToPristine
-        # (scripts/tjs-source-reset.cjs, proven by test/runtimes/tjs/tjs-source-reset.test.cjs) BEFORE
+        # (scripts/build/tjs-source-reset.cjs, proven by test/runtimes/tjs/tjs-source-reset.test.cjs) BEFORE
         # applyPatches: every --source-only reverts tracked edits and sweeps untracked
         # files first — the reentrancy guarantee a killed build needs — so a repeat run
         # rebuilds the same tree rather than dying on an already-applied patch. The repeat
         # arrives because this step names a GRAPH STEP (see below) and
-        # scripts/build-runner.cjs runs the named step's transitive `needs`. It does no
+        # scripts/build/build-runner.cjs runs the named step's transitive `needs`. It does no
         # up-to-date checking on purpose: a runner that skipped a dependency because its
         # output looked present is a runner that builds against a stale tree. The cost is
         # one extra source phase on a tjs-cache miss, on qemu-* legs only.
@@ -1041,10 +1041,10 @@ runs:
         # this file's seven engine call sites to convert, picked as the lowest-risk one:
         # --regen-only is the cheapest mode, it runs on the RUNNER rather than in a guest
         # or a container, and it is gated on a tjs-cache miss on qemu-* legs only, so a
-        # mistake here cannot take the matrix down). scripts/build-graph.cjs declares
+        # mistake here cannot take the matrix down). scripts/build/build-graph.cjs declares
         # `engine.bytecode` — the regen step, runsOn host, needing engine.source — and this
         # step asks for it BY NAME. What that buys: an id the graph does not declare is
-        # REFUSED by scripts/build-runner.cjs, with the list of what is declared, before
+        # REFUSED by scripts/build/build-runner.cjs, with the list of what is declared, before
         # anything runs; and CI can no longer grow an engine step the graph never hears
         # about. test/build/build-graph-ci.test.cjs is the gate, and it refuses to pass
         # vacuously — with no converted call site it FAILS rather than finding nothing to
@@ -1054,11 +1054,11 @@ runs:
         #
         # STILL THE BOOTSTRAP RESOLVER, AND STILL NO NODE HERE (node-removal-bootstrap-
         # design.md §3 step 1). ./build.sh is the entry point the graph names in ENTRY_REL:
-        # it asks scripts/bootstrap-engine.sh for an engine — CLODE_TJS, a locally built
+        # it asks scripts/build/bootstrap-engine.sh for an engine — CLODE_TJS, a locally built
         # one, the bootstrap cache, or a range-fetch of this host's slice out of the
         # templates pack the last release published — and execs the runner under it through
-        # HEAD's node-shim loader, exactly as scripts/build-tjs-boot.sh did for the command
-        # this replaces. `node scripts/build-runner.cjs` would have put a node back on this
+        # HEAD's node-shim loader, exactly as scripts/build/build-tjs-boot.sh did for the command
+        # this replaces. `node scripts/build/build-runner.cjs` would have put a node back on this
         # machine, which is the one thing this site had already won. If the pack has no
         # slice for this runner it falls back to node and SAYS SO: grep `build:` for
         # build.sh's own verdict, `build-tjs-engine:` for each step it shells out to, and
@@ -1071,9 +1071,9 @@ runs:
         mkdir -p .matrix/qemu-bake
         tar czf .matrix/qemu-bake/txiki-canonical-le.tar.gz -C "$CLODE_TJS_VENDOR" txiki.js
         # The shared engine-API floor check the bake runs against the engine it
-        # just built (ONE list, scripts/engine-api-floor.cjs — not a fourth
+        # just built (ONE list, scripts/build/engine-api-floor.cjs — not a fourth
         # hand-written `typeof __tjs_fs_sync` copy).
-        node scripts/engine-api-floor.cjs --emit-check > .matrix/qemu-bake/engine-api-floor.js
+        node scripts/build/engine-api-floor.cjs --emit-check > .matrix/qemu-bake/engine-api-floor.js
         # Stage SIMDe unchanged so the guest can check the same SHA-256.
         read -r tag commit digest < <(awk '$1=="simde" {print $2, $3, $5}' engine/PINS.md)
         archive=".matrix/qemu-bake/simde-$tag.tar.gz"
@@ -1343,7 +1343,7 @@ runs:
         CLODE_BOOTSTRAP_TARGET: ${{ steps.name.outputs.target }}
       run: |
         set -euo pipefail
-        scripts/bootstrap-engine.sh > /dev/null
+        scripts/build/bootstrap-engine.sh > /dev/null
         ENG="$CLODE_CACHE/bootstrap/${{ steps.bootstrap-tag.outputs.tag }}/$CLODE_BOOTSTRAP_TARGET/tjs"
         if [ ! -x "$ENG" ]; then
           echo "the resolver did not leave a $CLODE_BOOTSTRAP_TARGET engine at $ENG." >&2
@@ -1510,9 +1510,9 @@ runs:
         ldd "$TJS" 2>&1 | head -3 || true   # informational: expect "not a dynamic executable"
 
     # THE BUILD-HOST FLOOR, ON THE REAL BYTES. Every engine phase above that runs build-tjs.cjs
-    # on the bootstrap engine -- the last release's -- which scripts/bootstrap-engine.sh accepts
+    # on the bootstrap engine -- the last release's -- which scripts/build/bootstrap-engine.sh accepts
     # on the BUILD-HOST floor
-    # (scripts/engine-api-floor.cjs). That floor exempts stat identity and strerror because the
+    # (scripts/build/engine-api-floor.cjs). That floor exempts stat identity and strerror because the
     # build was measured to need neither. This is that measurement, re-taken on every leg: each of
     # those steps sets CLODE_ENGINE_FLOOR_LOG, node-shim appends EVERY refusal of a field the
     # engine cannot report (a swallowed one too -- a catch-all would otherwise take the wrong
@@ -1534,7 +1534,7 @@ runs:
       run: |
         LOG="${{ runner.temp }}/engine-floor.log"
         if [ -s "$LOG" ]; then
-          echo "::error::the bootstrap engine was asked for something the build-host floor says the build never needs (scripts/engine-api-floor.cjs): re-measure, or keep that binding off the build path"
+          echo "::error::the bootstrap engine was asked for something the build-host floor says the build never needs (scripts/build/engine-api-floor.cjs): re-measure, or keep that binding off the build path"
           cat "$LOG"
           exit 1
         fi
@@ -1564,10 +1564,10 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        # The shared engine-API floor (scripts/engine-api-floor.cjs), not a second
+        # The shared engine-API floor (scripts/build/engine-api-floor.cjs), not a second
         # hand-written copy of one typeof check. It prints MISSING-ENGINE-API: with
         # the binding name and the patch that provides it, then exits nonzero.
-        node scripts/engine-api-floor.cjs --emit-check > "$RUNNER_TEMP/engine-api-floor.js"
+        node scripts/build/engine-api-floor.cjs --emit-check > "$RUNNER_TEMP/engine-api-floor.js"
         out=$("${{ steps.tjsbin.outputs.path }}" run "$RUNNER_TEMP/engine-api-floor.js")
         echo "tjs host-exec: $out"
         [ "$out" = tjs-shim-ok ]

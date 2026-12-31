@@ -246,7 +246,7 @@ dist=spike/quickjs/vendor/dist
 commit=$(awk '$1=="simde" {print $3}' engine/PINS.md)
 cache=$(node -p "require('./libexec/clode-paths.cjs').clodeCacheDir()")
 cp "$cache/simde/simde-$commit.tar.gz" "$dist/simde-$commit.tar.gz"
-node scripts/engine-api-floor.cjs --emit-check > "$dist/engine-api-floor.js"
+node scripts/build/engine-api-floor.cjs --emit-check > "$dist/engine-api-floor.js"
 ```
 
 For an offline host, transfer those three files from the staging machine.

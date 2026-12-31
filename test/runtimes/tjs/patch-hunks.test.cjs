@@ -1,5 +1,5 @@
 'use strict';
-// scripts/patch-hunks.cjs: a patch hunk is placed by construction or not at all. The case it exists for (2026-12-14):
+// scripts/build/patch-hunks.cjs: a patch hunk is placed by construction or not at all. The case it exists for (2026-12-14):
 // quickjs-ng-canonical-le-bytecode.patch's reader hunk had the same 3-line context as the writer's loop, and after the
 // v0.17 bump git apply put it in the writer, which only a big-endian leg could see (ci run 49448496119). This builds
 // that shape in miniature, so the rule is held on every box, no vendor tree or big-endian host needed.
@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { ambiguousHunks, parsePatch } = require('../../../scripts/patch-hunks.cjs');
+const { ambiguousHunks, parsePatch } = require('../../../scripts/build/patch-hunks.cjs');
 
 const loop = ['    while (pos < len) {', '        op = buf[pos];', '        n = size(op);', '        switch (fmt(op)) {', '        case A:', '        case B:'];
 const file = (pad) => ['static void writer(void) {', ...loop, '        }', '    }', '}', ...Array(pad).fill(''),

@@ -63,15 +63,15 @@
 // engine OPENS a __FILE__ path, so nothing breaks; a build-machine path in a user-facing
 // assertion was never useful to that user anyway.
 //
-// SHAPE: the same house pattern as scripts/ccache-launcher.cjs and
-// scripts/ar-determinism.cjs -- pure decision functions plus injectable I/O seams, so a
+// SHAPE: the same house pattern as scripts/build/ccache-launcher.cjs and
+// scripts/build/ar-determinism.cjs -- pure decision functions plus injectable I/O seams, so a
 // test can exercise every branch (including the ones this host cannot reach) without
 // require()ing scripts/build-tjs.cjs, which runs a whole engine build the moment it loads.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { findTool } = require('../libexec/clode-hosttools.cjs');
+const { findTool } = require('../../libexec/clode-hosttools.cjs');
 
 // The two fixed destinations. Absolute (see the __FILE__ note above), distinct from each
 // other (which tree a file came from is information worth keeping; the property wanted is
@@ -183,7 +183,7 @@ function probeFilePrefixMap({
 
 // ---- WHICH compiler to probe ------------------------------------------------------------
 //
-// Same four-way resolution, and the same honest limit, as scripts/ar-determinism.cjs's
+// Same four-way resolution, and the same honest limit, as scripts/build/ar-determinism.cjs's
 // resolveArchivers: `cmake-args` and `toolchain-file` are readings, `path` is an assumption,
 // and the assumption is CHECKED after the configure against what cmake actually recorded
 // (cacheMismatchWarning below) rather than merely documented.

@@ -1,7 +1,7 @@
 #!/bin/sh
 # ci-ccache — the ONE way CI gives a leg the same compiler launcher a local build has.
 #
-# WHY THIS EXISTS. scripts/ccache-launcher.cjs already enables ccache whenever
+# WHY THIS EXISTS. scripts/build/ccache-launcher.cjs already enables ccache whenever
 # findTool('ccache') resolves, and scripts/build-tjs.cjs already prints one greppable
 # `build-tjs: ccache: ...` line saying which way that went. None of that was ever WIRED
 # in CI: nothing under .github/ installed ccache, and nothing set or persisted a

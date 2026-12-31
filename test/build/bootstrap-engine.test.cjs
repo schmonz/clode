@@ -1,5 +1,5 @@
 'use strict';
-// scripts/bootstrap-engine.sh — the OFFLINE half of its gate.
+// scripts/build/bootstrap-engine.sh — the OFFLINE half of its gate.
 //
 // WHAT THE RESOLVER IS FOR. `scripts/build-tjs.cjs` is about to stop being run by
 // node, which means the machine that builds an engine needs an engine already. On a
@@ -18,7 +18,7 @@
 // VACUOUS: scripts/release/templates-drift.mjs:15-20 records that the txiki pin has not moved
 // since 2026-07-06 while the patch stack moves weekly, so that comparison passes on a
 // three-week-old engine that is missing every fix since. Acceptance here is
-// scripts/engine-api-floor.cjs's real probe reporting `tjs-shim-ok` instead, and the
+// scripts/build/engine-api-floor.cjs's real probe reporting `tjs-shim-ok` instead, and the
 // token is read FROM that module rather than spelled twice (pinned below).
 //
 // AND THE SECOND ONE. The base case — a brand-new alpine arch or VM guest OS with no
@@ -39,9 +39,9 @@ const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
 const REPO = path.join(__dirname, '../..');
-const SH = path.join(REPO, 'scripts', 'bootstrap-engine.sh');
-const MANIFEST = path.join(REPO, 'scripts', 'bootstrap-engine.manifest.json');
-const { OK_TOKEN } = require('../../scripts/engine-api-floor.cjs');
+const SH = path.join(REPO, 'scripts', 'build', 'bootstrap-engine.sh');
+const MANIFEST = path.join(REPO, 'scripts', 'build', 'bootstrap-engine.manifest.json');
+const { OK_TOKEN } = require('../../scripts/build/engine-api-floor.cjs');
 const canon = require('../../scripts/canonical-name.cjs');
 const { clodeCacheDir } = require('../../libexec/clode-paths.cjs');
 
@@ -105,7 +105,7 @@ const SHAPE_GUARD = defineGuard({
     // mode reads 0o666 (NTFS has no POSIX mode), so the fs answer turned this
     // structural rule into a platform report and the guard fired on Windows over a
     // file that is 100755 in the index. See test/lib/posix-host.cjs.
-    executable: committedExecBit('scripts/bootstrap-engine.sh'),
+    executable: committedExecBit('scripts/build/bootstrap-engine.sh'),
     buildTjs: fs.readFileSync(path.join(REPO, 'scripts', 'build-tjs.cjs'), 'utf8'),
     okToken: OK_TOKEN,
   }),
@@ -131,9 +131,9 @@ const SHAPE_GUARD = defineGuard({
     rule(/`?build-tjs\.cjs`? must never call this/.test(i.sh),
       "the rule is not written where the next reader is: in the resolver's own header");
     rule(i.sh.includes(i.okToken),
-      `the resolver must accept on ${i.okToken}, the token scripts/engine-api-floor.cjs emits`);
+      `the resolver must accept on ${i.okToken}, the token scripts/build/engine-api-floor.cjs emits`);
     rule(i.sh.includes('engine-api-floor'),
-      'the resolver must GENERATE its check from scripts/engine-api-floor.cjs — a second '
+      'the resolver must GENERATE its check from scripts/build/engine-api-floor.cjs — a second '
       + 'hand-written copy of the binding list is the exact disease that module ended');
     rule(!/tjsPin/.test(i.sh),
       'a tjsPin comparison passes VACUOUSLY (the pin has not moved since 2026-07-06 while '
@@ -145,7 +145,7 @@ const SHAPE_GUARD = defineGuard({
   control: () => ({
     sh: '#!/bin/bash\nif [[ -n "$x" ]]; then :; fi\n# compares tjsPin and calls it a day\n',
     executable: false,
-    buildTjs: "require('child_process').execFileSync('scripts/bootstrap-engine.sh');\n",
+    buildTjs: "require('child_process').execFileSync('scripts/build/bootstrap-engine.sh');\n",
     okToken: OK_TOKEN,
   }),
 });
@@ -617,7 +617,7 @@ shTest('a corrupt cache entry does not STICK when the re-fetch also fails', () =
 shTest('a GOOD cache entry still gets the floor probe — sha is added, accept() is not replaced', () => {
   // Cryptographic identity and "it actually runs here" are different properties. An
   // engine whose bytes ARE the manifest's can still be too old for HEAD's node-shim, and
-  // that is the finding scripts/engine-api-floor.cjs exists to make.
+  // that is the finding scripts/build/engine-api-floor.cjs exists to make.
   const d = mkdtemp();
   const body = FAKE_ENGINE('MISSING-ENGINE-API: tjs.engine.moduleMeta (function)', 1);
   const { manifest: mf, base } = localPack(path.join(d, 'base'), { [hostTarget()]: body });
@@ -730,7 +730,7 @@ shTest('...and that same stale engine is still REFUSED the full floor quaude shi
   const d = mkdtemp();
   const stale = staleEngine(d);
   if (!stale) { t.skip('no real tjs (CLODE_TJS or a local build) to stand the stale engine on'); return; }
-  const { engineFloorCheckFile } = require('../../scripts/engine-api-floor.cjs');
+  const { engineFloorCheckFile } = require('../../scripts/build/engine-api-floor.cjs');
   const check = path.join(d, 'full-floor.js');
   fs.writeFileSync(check, engineFloorCheckFile());
   const r = spawnSync(stale, ['run', check], { encoding: 'utf8' });
@@ -1003,8 +1003,8 @@ test('every CLODE_* knob the resolver reads is seen by the env inventory', () =>
   assert.ok(read.length >= 8, `expected the resolver to read several knobs, saw ${read.length}`);
   const recorded = new Set(VERDICTS.map((v) => v.name));
   for (const name of read) {
-    assert.ok(idx.get(name)?.prod.includes('scripts/bootstrap-engine.sh'),
-      `${name}: the env inventory does not see scripts/bootstrap-engine.sh reading it — a `
+    assert.ok(idx.get(name)?.prod.includes('scripts/build/bootstrap-engine.sh'),
+      `${name}: the env inventory does not see scripts/build/bootstrap-engine.sh reading it — a `
       + 'shipped file whose knobs no gate can see is exactly the gate-that-cannot-fail '
       + 'class this repo keeps finding');
     assert.ok(recorded.has(name), `${name}: read by the resolver with no recorded verdict`);

@@ -10,7 +10,7 @@
 # 16384-byte one does not (test/shim/node-shim-https-write-sizes.test.cjs). The fix loops until every byte is in bio_out;
 # tjs_tls_bio_send only buffers (never WANT_WRITE), so each call takes bytes or fails. The marker global
 # __tjs_tls_write_all = true lets node-shim tell a fixed engine from one it must cut writes for itself
-# (scripts/engine-api-floor.cjs floors it). mod_tls.c's write function and vm.c beside libc-global's global; last in
+# (scripts/build/engine-api-floor.cjs floors it). mod_tls.c's write function and vm.c beside libc-global's global; last in
 # TXIKI_PATCH_ORDER, diffed against the fully patched tree. Upstream-txiki candidate.
 #
 diff --git a/src/vm.c b/src/vm.c

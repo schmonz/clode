@@ -28,7 +28,7 @@
 // afresh: a dev box's node_modules held sourcemap-codec 1.6.0 where the lockfile pins 1.5.5
 // (2026-12-27), and a comparison with that would blame the half that is right. So npm is
 // asked for the exact versions the script's own --plan names, by the very code that does it
-// for the Windows engines (scripts/provision-bundle-inputs.cjs provisionWithNpm). It is a second
+// for the Windows engines (scripts/build/provision-bundle-inputs.cjs provisionWithNpm). It is a second
 // installer, with its own download, digest check and unpacking, and its versions are the
 // lockfile's. So this row also says that the two routes give the same bundles.
 //
@@ -44,8 +44,8 @@ const { npmCliPath } = require('../../../scripts/lib/npm-cli.cjs');
 const { spawnSync } = require('node:child_process');
 const { engineSpawn, LOADER, REPO, tjsPath } = require('../../lib/node-shim-helper.cjs');
 const { copyCheckout, nodeFreePreflight, sha256OfSync } = require('../../lib/engine-build-harness.cjs');
-const { requiredPackages } = require('../../../scripts/bundle-inputs-gate.cjs');
-const { provisionWithNpm } = require('../../../scripts/provision-bundle-inputs.cjs');
+const { requiredPackages } = require('../../../scripts/build/bundle-inputs-gate.cjs');
+const { provisionWithNpm } = require('../../../scripts/build/provision-bundle-inputs.cjs');
 
 function why() {
   if (process.env.CLODE_BUNDLE_INPUTS_ONLINE !== '1') {
@@ -127,7 +127,7 @@ test('a COLD checkout builds the same bundles as a warm one, with no npm and no 
   // What the lockfile pins, as the script reads it, and npm's own install of exactly that.
   const plan = () => {
     const names = [...requiredPackages(warm.checkout).needed.keys()];
-    const r = spawnSync('/bin/sh', [path.join(REPO, 'scripts/provision-bundle-inputs.sh'), '--plan', warm.checkout, ...names],
+    const r = spawnSync('/bin/sh', [path.join(REPO, 'scripts/build/provision-bundle-inputs.sh'), '--plan', warm.checkout, ...names],
       { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
     return r.stdout.trim().split('\n').map((l) => l.split(' ').slice(1, 3));
@@ -328,7 +328,7 @@ test('the QEMU bake checks the same SIMDe tarball on both sides of the transfer'
   fs.writeFileSync(path.join(dist, path.basename(served)), 'historical repack');
   const seed = path.join(dist, root + '.tar.gz');
   fs.copyFileSync(path.join(dir, 'local.tar.gz'), seed);
-  const floor = spawnSync(process.execPath, [path.join(REPO, 'scripts/engine-api-floor.cjs'), '--emit-check']);
+  const floor = spawnSync(process.execPath, [path.join(REPO, 'scripts/build/engine-api-floor.cjs'), '--emit-check']);
   assert.strictEqual(floor.status, 0, String(floor.stderr));
   assert.ok(floor.stdout.length);
   fs.writeFileSync(path.join(dist, 'engine-api-floor.js'), floor.stdout);

@@ -1,5 +1,5 @@
 'use strict';
-// scripts/cosmocc-pin.cjs: the cosmocc mirror list. Run 44460009323 went red because the
+// scripts/build/cosmocc-pin.cjs: the cosmocc mirror list. Run 44460009323 went red because the
 // cosmo leg had ONE source (cosmo.zip) and it refused the connection. These pin the
 // three properties the fallback is worthless without: every mirror is verified against
 // the SAME pinned sha256 (never trusted alone), each fallback is logged by mirror name,
@@ -16,7 +16,7 @@ const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../../guard.cjs');
 
 const REPO = path.resolve(__dirname, '../../..');
-const pin = require('../../../scripts/cosmocc-pin.cjs');
+const pin = require('../../../scripts/build/cosmocc-pin.cjs');
 const { downloadFile, sha256Of } = require('../../../libexec/clode-net.cjs');
 
 function fixture() {
@@ -96,7 +96,7 @@ test('the extract dir is keyed by version AND sha', () => {
 });
 
 test('the cache-key CLI answers the module\'s key, and the key names version AND sha', () => {
-  const key = execFileSync(process.execPath, [path.join(REPO, 'scripts/cosmocc-pin.cjs'), 'cache-key'], { encoding: 'utf8' }).trim();
+  const key = execFileSync(process.execPath, [path.join(REPO, 'scripts/build/cosmocc-pin.cjs'), 'cache-key'], { encoding: 'utf8' }).trim();
   assert.strictEqual(key, pin.cacheKey());
   assert.ok(key.startsWith(`cosmocc-${pin.COSMOCC_VERSION}-${pin.COSMOCC_SHA256.slice(0, 16)}`), key);
 });
@@ -104,12 +104,12 @@ test('the cache-key CLI answers the module\'s key, and the key names version AND
 function scanCosmoccWiring({ action, buildTjs }) {
   const findings = [];
   const checks = [
-    [/node scripts\/cosmocc-pin\.cjs cache-key/.test(action), 'build-leg action does not derive the cosmocc key from scripts/cosmocc-pin.cjs'],
+    [/node scripts\/build\/cosmocc-pin\.cjs cache-key/.test(action), 'build-leg action does not derive the cosmocc key from scripts/build/cosmocc-pin.cjs'],
     [/key: \$\{\{ steps\.cosmocc-pin\.outputs\.key \}\}/.test(action), 'the cosmocc cache step is not keyed on steps.cosmocc-pin.outputs.key'],
     [!/key:\s*cosmocc-\d/.test(action), 'a literal cosmocc cache key is back in the build-leg action'],
     [!/COSMOCC_SHA256\s*=/.test(buildTjs), 'scripts/build-tjs.cjs re-declares the cosmocc pin instead of requiring cosmocc-pin.cjs'],
     // A failing $(...) inside `echo` is swallowed under bash -e and writes an EMPTY key.
-    [/KEY="\$\(node scripts\/cosmocc-pin\.cjs cache-key\)"/.test(action), 'the cosmocc key is not assigned before use (a failing derivation would not fail the step)'],
+    [/KEY="\$\(node scripts\/build\/cosmocc-pin\.cjs cache-key\)"/.test(action), 'the cosmocc key is not assigned before use (a failing derivation would not fail the step)'],
     // The extracted tree is reused unverified, so it must be named by the sha.
     [/cosmoccExtractDirName\(\)/.test(buildTjs) && !/'cosmocc', COSMOCC_VERSION\)/.test(buildTjs),
       'the extracted cosmocc dir is keyed by version alone (a re-pin would reuse old, unverified bytes)'],

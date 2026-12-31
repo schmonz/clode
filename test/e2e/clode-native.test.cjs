@@ -64,7 +64,7 @@ function stageMainBundle(dir, toolchain = toolchainDir(REPO), buildDir = path.jo
     });
     // Sibling naude-entry bundle (Task 4): clode-build.cjs's bootstrap staging
     // now copies it from alongside clode-main.bundle.cjs, so a fresh esbuild
-    // here must produce both, mirroring scripts/build-clode-main.mjs.
+    // here must produce both, mirroring scripts/build/build-clode-main.mjs.
     esbuild.buildSync({
       entryPoints: [path.join(REPO, 'libexec', 'naude-entry.cjs')],
       bundle: true, platform: 'node', format: 'cjs', target: 'node24',
@@ -136,7 +136,7 @@ before(() => {
   EMPTY_PATH = path.join(DIR, 'empty-path-dir');
   fs.mkdirSync(EMPTY_PATH);
   const bundle = stageMainBundle(DIR);
-  if (!bundle) { SKIP = 'no esbuilt clode-main bundle and no esbuild toolchain (run scripts/build-clode-main.mjs)'; return; }
+  if (!bundle) { SKIP = 'no esbuilt clode-main bundle and no esbuild toolchain (run scripts/build/build-clode-main.mjs)'; return; }
   NATIVE = path.join(DIR, exeName('clode-native'));
   QUAUDE = path.join(DIR, exeName('quaude-from-native'));
   // Blobulate the builder under HOST node (that is how a dev machine mints it).

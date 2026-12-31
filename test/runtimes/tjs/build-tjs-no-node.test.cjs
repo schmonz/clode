@@ -42,7 +42,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { engineSpawn, LOADER, REPO } = require('../../lib/node-shim-helper.cjs');
-const { OK_TOKEN } = require('../../../scripts/engine-api-floor.cjs');
+const { OK_TOKEN } = require('../../../scripts/build/engine-api-floor.cjs');
 const { copyCheckout, nodeFreePreflight } = require('../../lib/engine-build-harness.cjs');
 
 // A throwaway COPY of an EXISTING vendor checkout, never a virgin dir.
@@ -139,7 +139,7 @@ test('the SOURCE phase runs with Node absent from PATH', (t) => {
 // missing a binding — none of them can produce that line. Exit 0 can: this repo
 // has had --version, --help and bare exit 0 each certify a broken build.
 // OK_TOKEN is IMPORTED rather than spelled 'tjs-shim-ok' here, so the one list
-// in scripts/engine-api-floor.cjs stays the only place that word is chosen.
+// in scripts/build/engine-api-floor.cjs stays the only place that word is chosen.
 //
 // PROVEN TO BE ABLE TO FAIL (2026-09-19, this box, RUN — not reasoned), twice,
 // because the two assertions guard two different failure modes:
@@ -247,7 +247,7 @@ test('the source phase names its esbuild need instead of ENOENTing on npm', (t) 
     CLODE_TJS_BUILD: path.join(dir, 'build'),
     CLODE_CACHE: path.join(dir, 'cache'),
     CLODE_DEPS: path.join(dir, 'deps'),
-    // "PROVISIONING CANNOT RUN HERE", declared. Since scripts/provision-bundle-inputs.sh
+    // "PROVISIONING CANNOT RUN HERE", declared. Since scripts/build/provision-bundle-inputs.sh
     // landed, a missing input is normally FETCHED rather than refused, so without this both
     // halves of this row would quietly succeed and it would be asserting nothing — while
     // also reaching the network from inside a suite test/run.mjs:23 put in offline mode.
@@ -304,7 +304,7 @@ test('the source phase names its esbuild need instead of ENOENTing on npm', (t) 
 // UP FRONT and names BOTH halves. Two invocations, because supplying the bundler must not
 // make the second half go quiet.
 //
-// WHAT CHANGED WHEN PROVISIONING LANDED (scripts/provision-bundle-inputs.sh). A cold
+// WHAT CHANGED WHEN PROVISIONING LANDED (scripts/build/provision-bundle-inputs.sh). A cold
 // checkout is no longer normally refused — it is FETCHED, and
 // test/runtimes/tjs/build-tjs-cold-provision.test.cjs is the row that proves it and that the bundles come
 // out byte-identical. This row keeps its original claim by declaring the state the refusal
@@ -334,7 +334,7 @@ test('a COLD checkout is refused by name, both halves, before any bundling is at
     CLODE_TJS_BUILD: path.join(dir, 'build'),
     CLODE_CACHE: path.join(dir, 'cache'),
     CLODE_DEPS: path.join(dir, 'deps'),
-    // "PROVISIONING CANNOT RUN HERE", declared. Since scripts/provision-bundle-inputs.sh
+    // "PROVISIONING CANNOT RUN HERE", declared. Since scripts/build/provision-bundle-inputs.sh
     // landed, a missing input is normally FETCHED rather than refused, so without this both
     // halves of this row would quietly succeed and it would be asserting nothing — while
     // also reaching the network from inside a suite test/run.mjs:23 put in offline mode.

@@ -3,7 +3,7 @@
 # quickjs.c `git apply` placed it 57 lines up, in the WRITER (every other hunk landed ~877 lines down). Little-endian
 # hosts never run that code, so only big-endian builds broke: no builtin could be read ("invalid atom index"; the
 # netbsd-sparc leg's tjs__load_builtin assert, ci run 49448496119). Regenerated at exact line numbers; the build's
-# ambiguous-hunk guard (scripts/patch-hunks.cjs) refuses a hunk that would land somewhere its context also matches.
+# ambiguous-hunk guard (scripts/build/patch-hunks.cjs) refuses a hunk that would land somewhere its context also matches.
 diff --git a/quickjs.c b/quickjs.c
 index 8cbc85e..9138271 100644
 --- a/quickjs.c

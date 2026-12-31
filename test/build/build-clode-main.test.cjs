@@ -22,7 +22,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
   const OUT = path.join(BUILD_DIR, 'bundle', 'naude-entry.bundle.cjs');
   try {
     const inputs = ['scripts', 'libexec', 'VERSION', 'UPSTREAM_PIN', 'deps/clode',
-      ...require('../../scripts/build-graph.cjs').recipeFiles().filter(p => !/^(scripts|libexec)\//.test(p))];
+      ...require('../../scripts/build/build-graph.cjs').recipeFiles().filter(p => !/^(scripts|libexec)\//.test(p))];
     for (const input of inputs) {
       fs.cpSync(path.join(REPO, input), path.join(root, input), {
         recursive: true, filter: p => path.basename(p) !== 'node_modules',
@@ -37,7 +37,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     // (2026-09-21), and it is the same shape as the node-shim defect where a
     // child's output was thrown away and the failure named the wrong thing.
     try {
-      execFileSync(process.execPath, [path.join(root, 'scripts', 'build-clode-main.mjs')], {
+      execFileSync(process.execPath, [path.join(root, 'scripts', 'build', 'build-clode-main.mjs')], {
         cwd: root,
         stdio: ['ignore', 'pipe', 'pipe'],
         encoding: 'utf8',
@@ -46,7 +46,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
       // Both streams: the script narrates on stderr (`esbuild -> ...`), but a
       // spawned npm's diagnosis can land on either.
       const said = [e.stdout, e.stderr].map((s) => (s || '').trim()).filter(Boolean).join('\n');
-      throw new Error(`scripts/build-clode-main.mjs failed (${e.message}).\nIt said:\n${said || '(nothing)'}`);
+      throw new Error(`scripts/build/build-clode-main.mjs failed (${e.message}).\nIt said:\n${said || '(nothing)'}`);
     }
 
     const { bootstrapBundle } = require('../../libexec/clode-build.cjs');
@@ -59,7 +59,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     assert.strictEqual(select(), declared);
     // A git-free export with a different root and no toolchain emits the
     // same receipt as the original checkout over these transferred files.
-    const graph = require('../../scripts/build-graph.cjs');
+    const graph = require('../../scripts/build/build-graph.cjs');
     const names = graph.bundleSources({ repo: REPO });
     assert.ok(names.every(n => !n.includes('\\') && !path.isAbsolute(n)));
     assert.deepStrictEqual(names, graph.bundleSources({ repo: root }));
@@ -68,7 +68,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     // An explicit private output must leave the normal pair and its receipt intact.
     fs.cpSync(path.join(REPO, 'tools', 'lift'), path.join(root, 'tools', 'lift'), { recursive: true });
     const privateDir = execFileSync(process.execPath,
-      [path.join(root, 'scripts', 'build-clode-main.mjs'), '--private-lift'],
+      [path.join(root, 'scripts', 'build', 'build-clode-main.mjs'), '--private-lift'],
       { cwd: root, env: { ...process.env, TMPDIR: root, TMP: root, TEMP: root },
         stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }).trim();
     const privateMain = path.join(privateDir, 'clode-main.bundle.cjs');
@@ -193,7 +193,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
 // test/build/esbuild-edge.test.cjs uses on build-tjs.cjs's ensureEsbuild) rather than
 // by reaping a real toolchain dir: the claim is about the DECISION, and a real
 // `npm ci` is neither needed to state it nor hermetic to run.
-const buildMainSrc = fs.readFileSync(path.join(REPO, 'scripts', 'build-clode-main.mjs'), 'utf8');
+const buildMainSrc = fs.readFileSync(path.join(REPO, 'scripts', 'build', 'build-clode-main.mjs'), 'utf8');
 
 function extractFunction(source, name) {
   const start = source.indexOf(`function ${name}(`);

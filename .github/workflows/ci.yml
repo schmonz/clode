@@ -952,7 +952,7 @@ jobs:
           # Skips are judged BY NAME, not counted: gates-ran-in-ci holds this job to every file it runs (test/ci-gates.cjs
           # FILES, a skip accepted only by its test name; ci-gate-placement refuses a file a job runs that FILES does not judge).
       # DOES THE LAST RELEASE STILL HOST HEAD'S BUILD? Every engine leg's first step runs on the
-      # pinned bootstrap engine (scripts/bootstrap-engine.sh), and CI run 44443821699 found out it
+      # pinned bootstrap engine (scripts/build/bootstrap-engine.sh), and CI run 44443821699 found out it
       # could not -- on every leg at once, after six weeks of nobody running the opt-in test that
       # asks. It is cheap (one ~4MB range request, a few seconds) and this job already has the
       # network, a node and the runtime dep closure, so it asks on every push. The slice it fetches
@@ -980,7 +980,7 @@ jobs:
           CLODE_TJS: ${{ runner.temp }}/tjs/tjs
         run: |
           set -euo pipefail
-          CLODE_TJS='' CLODE_NODE=/nonexistent sh scripts/bootstrap-engine.sh
+          CLODE_TJS='' CLODE_NODE=/nonexistent sh scripts/build/bootstrap-engine.sh
           mkdir -p "$RUNNER_TEMP/cells"
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
             --test-reporter=spec --test-reporter-destination=stdout \
@@ -1390,7 +1390,7 @@ jobs:
         id: oracle
         run: |
           set -euo pipefail
-          OV=$(node scripts/oracle-native-version.cjs)
+          OV=$(node scripts/build/oracle-native-version.cjs)
           echo "text oracle: @anthropic-ai/claude-code-linux-x64@$OV (independent of UPSTREAM_PIN: it judges, it is never built from)"
           npm i --prefix "$RUNNER_TEMP/oracle" @anthropic-ai/claude-code-linux-x64@"$OV" 2>&1 | tail -2
           ORACLE="$RUNNER_TEMP/oracle/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
@@ -2374,7 +2374,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential
           loader="$RUNNER_TEMP/ld-musl-x86_64.so.1"
-          sh scripts/fetch-musl-loader.sh "$loader"
+          sh scripts/build/fetch-musl-loader.sh "$loader"
           node test/lib/build-guests.cjs --loader "$loader" build/bsd-fixtures
           node -p "require('./test/ci-gates.cjs').BSD_BLINK_EXCLUDE.source" > build/bsd-blink-exclude
           node -p "require('./test/ci-gates.cjs').OPENBSD_FSTAT.source" > build/openbsd-fstat

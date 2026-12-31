@@ -15,12 +15,12 @@ import url from 'node:url';
 
 const require = createRequire(import.meta.url);
 const graph = require('./build-graph.cjs');
-const { toolchainDir } = require('./platform-tag.cjs');
-const { stagePostject } = require('../libexec/clode-blobulate.cjs');
-const { esbuildLoads } = require('./lib/esbuild-loads.cjs');
-const { npmCliPath, envWithRealNodeOnPath } = require('./lib/npm-cli.cjs');
+const { toolchainDir } = require('../platform-tag.cjs');
+const { stagePostject } = require('../../libexec/clode-blobulate.cjs');
+const { esbuildLoads } = require('../lib/esbuild-loads.cjs');
+const { npmCliPath, envWithRealNodeOnPath } = require('../lib/npm-cli.cjs');
 
-const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 // The native tool cache (esbuild) — keyed by platform+node-major (toolchainDir;
 // see scripts/platform-tag.cjs's file header for why this key, and why it must
 // NOT be the artifact-name key). A shared/NFS `build/` tree can then host
@@ -177,14 +177,14 @@ function esbuildBundle() {
   // quoted "0.1.0" esbuild expects. Passing it as a real object (not a CLI arg) means no shell
   // and nothing to strip the quotes, unlike a `--define:...="0.1.0"` command line.
   toolRequire('esbuild').buildSync({
-    entryPoints: [privateLift ? require.resolve('../tools/lift/private-main.cjs')
+    entryPoints: [privateLift ? require.resolve('../../tools/lift/private-main.cjs')
       : path.join(REPO, 'libexec', 'clode-main.cjs')],
     bundle: true, platform: 'node', format: 'cjs', target: 'node24',
     define: {
       __CLODE_BUNDLE_VERSION__: JSON.stringify(repoVersion()),
       __CLODE_BAKED_TJS_PIN__: JSON.stringify(bakedTjsPin()),
       // the upstream version this clode is released with: libexec/clode-build.cjs versionSkew
-      __CLODE_BAKED_UPSTREAM_PIN__: JSON.stringify(require('../libexec/upstream-pin.cjs').pinIn(path.join(REPO, 'UPSTREAM_PIN')) || ''),
+      __CLODE_BAKED_UPSTREAM_PIN__: JSON.stringify(require('../../libexec/upstream-pin.cjs').pinIn(path.join(REPO, 'UPSTREAM_PIN')) || ''),
       __CLODE_BAKED_ENGINE_RECIPE__: JSON.stringify(bakedEngineRecipe()),
     },
     outfile: bundle,
