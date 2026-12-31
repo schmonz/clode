@@ -307,7 +307,7 @@ jobs:
   # recipe against the recipe baked into the running clode and REFUSES a mismatch
   # (libexec/clode-templates.cjs, test/build/clode-templates.test.cjs). That is the moment
   # a mismatch costs a user something, and it is exact where the old tjsPin check
-  # was coarse. scripts/templates-drift.mjs is kept for running by hand.
+  # was coarse. scripts/release/templates-drift.mjs is kept for running by hand.
 
   templates-pack:
     needs: [leg, darwin-slices]
@@ -330,7 +330,7 @@ jobs:
       - name: Assemble the manifest + pin-versioned pack
         run: |
           set -euo pipefail
-          node scripts/build-templates-manifest.mjs \
+          node scripts/release/build-templates-manifest.mjs \
             --engines engines --tier release \
             --out "$RUNNER_TEMP/templates.json" --pack pack
           echo "=== manifest ==="; cat pack/templates-*.json

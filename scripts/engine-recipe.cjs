@@ -36,7 +36,7 @@
 //
 // DEV/CI TOOLING ONLY. Nothing on the `clode build` path imports this: quaude
 // must keep building on a host with no node at all. Its output is consumed by
-// CI (the cache key) and by scripts/templates-drift.mjs.
+// CI (the cache key) and by scripts/release/templates-drift.mjs.
 //
 // COMMONJS, AND IT HAS TO STAY THAT WAY. This was ESM until 2026-09-21, and that
 // one fact made a node-free developer build impossible. The build graph

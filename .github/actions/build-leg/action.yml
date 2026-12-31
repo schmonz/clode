@@ -351,7 +351,7 @@ runs:
     # *.patch', 'scripts/build-tjs.cjs', 'scripts/*.toolchain.cmake', 'spike/
     # quickjs/atomic-shim.c', 'ci/osxcross-darwin/Dockerfile') — a good list, and
     # the ONLY place in the repo that said what an engine is made of. Anything
-    # ELSE that needs that answer (scripts/templates-drift.mjs, which asks
+    # ELSE that needs that answer (scripts/release/templates-drift.mjs, which asks
     # whether the PUBLISHED engine templates were built from these same sources)
     # would have had to copy it, and a copied list is a list that drifts —
     # see test/ci/release-gate-globs.test.cjs for what that costs. So the list moved

@@ -16,7 +16,7 @@
 # test/build/bootstrap-engine.test.cjs, at both ends.)
 #
 # ACCEPTANCE IS THE FLOOR PROBE, NOT THE PIN. The cheap check — comparing the pack
-# manifest's recorded txiki pin against ours — is VACUOUS: scripts/templates-drift.mjs
+# manifest's recorded txiki pin against ours — is VACUOUS: scripts/release/templates-drift.mjs
 # records that the txiki pin has not moved since 2026-07-06 while the patch stack moves
 # weekly, so it passes on a three-week-old engine missing every fix since. That is the precise bug templates-drift
 # exists to catch, and writing it here would be a gate that cannot fail. Acceptance is

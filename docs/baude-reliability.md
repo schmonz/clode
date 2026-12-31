@@ -2294,7 +2294,7 @@ test/build/build-templates-manifest.test.cjs failed in the baude-dev container, 
 on the Mac. Measured: in the container (rsync'd tree, no `origin` remote),
 `node --test test/build/build-templates-manifest.test.cjs` failed that one test with
 "cannot determine the GitHub repo (no GITHUB_REPOSITORY, no github origin
-remote)". Cause: `check()` in scripts/templates-drift.mjs resolved the repo slug
+remote)". Cause: `check()` in scripts/release/templates-drift.mjs resolved the repo slug
 eagerly, though a local `--manifest` with a stamped recipe fetches nothing. Fixed
 by resolving it lazily (a report label only on that path); regression test in
 test/build/templates-drift.test.cjs. After the fix both files pass (31/31) on the Mac

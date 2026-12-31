@@ -118,7 +118,7 @@ test('every floor entry declares its build-host role, and every build-host exemp
   // __tjs_guess_handle (2026-12-12): the build DOES reach terminal-ness (process.stdout/stderr), but on an engine without
   // it node-shim keeps fstat's S_ISCHR answer, which differs only for a non-terminal character device, and logs that.
   // __tjs_zlib_sync (2026-11-23): the same, for zlib's *Sync functions; their one caller outside the shims,
-  // scripts/build-templates-manifest.mjs, runs under node. (2026-11-27: libexec/unpack.cjs asks node:zlib only on an
+  // scripts/release/build-templates-manifest.mjs, runs under node. (2026-11-27: libexec/unpack.cjs asks node:zlib only on an
   // engine that has it, and otherwise inflates with DecompressionStream, which IS build-host.)
   // __tjs_set_default_ca (2026-11-23): tls.setDefaultCACertificates, which only the bundle's CA loader calls; refused
   // (ERR_CLODE_ENGINE_FLOOR), never faked, on an engine without it.

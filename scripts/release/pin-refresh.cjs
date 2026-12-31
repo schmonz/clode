@@ -2,9 +2,9 @@
 'use strict';
 // pin-refresh — re-derive a checksummed pin's sha256s for its (new) version, from the publisher's own checksums.
 //
-//   node scripts/pin-refresh.cjs node      [version]   deps/clode/node-pin.json      from nodejs.org SHASUMS256.txt
-//   node scripts/pin-refresh.cjs rcodesign [version]   deps/clode/rcodesign-pin.json from each asset's .sha256 sidecar
-//   node scripts/pin-refresh.cjs cosmocc   [version]   scripts/cosmocc-pin.cjs       by hashing the release zip
+//   node scripts/release/pin-refresh.cjs node      [version]   deps/clode/node-pin.json      from nodejs.org SHASUMS256.txt
+//   node scripts/release/pin-refresh.cjs rcodesign [version]   deps/clode/rcodesign-pin.json from each asset's .sha256 sidecar
+//   node scripts/release/pin-refresh.cjs cosmocc   [version]   scripts/cosmocc-pin.cjs       by hashing the release zip
 //
 // With no version, the pin's own (a Renovate PR has already moved it). WHY: Renovate moves a pin's version and cannot
 // move its checksums, so every engine-ingredient PR it opens is red at the fetch-verify step, whose refusal names the
@@ -14,7 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..', '..');
 const NODE_PIN = path.join(REPO, 'deps/clode/node-pin.json');
 const RCODESIGN_PIN = path.join(REPO, 'deps/clode/rcodesign-pin.json');
 const COSMOCC_PIN = path.join(REPO, 'scripts/cosmocc-pin.cjs');
@@ -30,7 +30,7 @@ const writeJson = (file, obj) => fs.writeFileSync(file, `${JSON.stringify(obj, n
 
 // node-pin.json: every platform key it already carries, from the version's SHASUMS256.txt.
 async function refreshNode({ version, pinFile = NODE_PIN, get = httpGet } = {}) {
-  const { nodeAssetFilename } = require('../libexec/clode-node.cjs');
+  const { nodeAssetFilename } = require('../../libexec/clode-node.cjs');
   const pin = JSON.parse(fs.readFileSync(pinFile, 'utf8'));
   const v = (version || pin.version).replace(/^v/, '');
   const sums = new Map((await get(`https://nodejs.org/dist/v${v}/SHASUMS256.txt`)).trim().split('\n')

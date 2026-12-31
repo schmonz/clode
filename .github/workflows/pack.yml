@@ -4,7 +4,7 @@ name: templates-pack
 # templates manifest + the pin-versioned bare tjs engines a downloaded clode
 # fetches to cross-build a quaude for any target. Every tjs leg ALREADY uploads
 # its bare engine as `tjs-<leg>` (build-leg's tail upload); this workflow feeds
-# those to scripts/build-templates-manifest.mjs, which uses the leg descriptor
+# those to scripts/release/build-templates-manifest.mjs, which uses the leg descriptor
 # (scripts/tjs-legs.mjs) as the source of truth for which platforms are real
 # publish targets and how each was verified.
 #
@@ -83,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -1 engines || { echo "no engine artifacts to pack" >&2; exit 1; }
-          node scripts/build-templates-manifest.mjs \
+          node scripts/release/build-templates-manifest.mjs \
             --engines engines --tier release \
             --out templates.json --pack pack
           echo "=== manifest ==="; cat templates.json

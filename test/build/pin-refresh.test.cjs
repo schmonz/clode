@@ -1,5 +1,5 @@
 'use strict';
-// scripts/pin-refresh.cjs: a pin's checksums follow its version, read from the publisher's own checksums (or, for
+// scripts/release/pin-refresh.cjs: a pin's checksums follow its version, read from the publisher's own checksums (or, for
 // cosmocc, by hashing the zip). Offline: `get` stands in for the network. Measured online 2026-12-14: refreshing
 // node-pin.json and rcodesign-pin.json at their own versions reproduced both files byte for byte.
 const test = require('node:test');
@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { refreshNode, refreshRcodesign, refreshCosmocc } = require('../../scripts/pin-refresh.cjs');
+const { refreshNode, refreshRcodesign, refreshCosmocc } = require('../../scripts/release/pin-refresh.cjs');
 
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pin-refresh-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 const H = (c) => c.repeat(64);

@@ -79,7 +79,7 @@ async function fetchVerified({ mirrors, sha256, dest, downloadFile, sha256Of, lo
   }
   // A Renovate PR moves COSMOCC_VERSION and cannot move COSMOCC_SHA256, so it fails here until the sha is refreshed.
   throw new Error(`cosmo: every cosmocc mirror failed — refusing to build without a verified toolchain:\n  ${failures.join('\n  ')}`
-    + (mismatched ? '\n  If COSMOCC_VERSION was just bumped, its sha is not yet: node scripts/pin-refresh.cjs cosmocc' : ''));
+    + (mismatched ? '\n  If COSMOCC_VERSION was just bumped, its sha is not yet: node scripts/release/pin-refresh.cjs cosmocc' : ''));
 }
 
 module.exports = { COSMOCC_VERSION, COSMOCC_SHA256, COSMOCC_ZIP, COSMOCC_MIRRORS, cacheKey, extractDirName, fetchVerified };

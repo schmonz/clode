@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const {
   buildManifest, cleanTargetName, deriveVerified, deriveTag, stampRecipe,
   tjsPinFromPins, manifestTargets, collectInputs,
-} = require('../../scripts/build-templates-manifest.mjs');
+} = require('../../scripts/release/build-templates-manifest.mjs');
 
 test('buildManifest computes sha256 + shape from engine files', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-'));
@@ -158,7 +158,7 @@ test('the manifest engine name comes from the canonical vocabulary, not a second
   }
   // And the manifest source must actually CALL it — a passing equality above would
   // otherwise be satisfied by two copies that merely happen to agree today.
-  const src = fs.readFileSync(path.join(__dirname, '../..', 'scripts/build-templates-manifest.mjs'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../..', 'scripts/release/build-templates-manifest.mjs'), 'utf8');
   assert.match(src, /engine:\s*canon\.engineName\(/,
     'build-templates-manifest must call canon.engineName for the engine asset name');
   assert.doesNotMatch(src, /engine:\s*`tjs-\$\{/,
@@ -169,7 +169,7 @@ test('the manifest engine name comes from the canonical vocabulary, not a second
 // The builder side of test/build/templates-blob-pack.test.cjs, which covers the
 // consumer side. Kept here because packBlob/buildManifest live in this module.
 test('packBlob concatenates gzip members and records tiling offsets; buildManifest emits schema 2', async () => {
-  const { packBlob, buildManifest } = await import('../../scripts/build-templates-manifest.mjs');
+  const { packBlob, buildManifest } = await import('../../scripts/release/build-templates-manifest.mjs');
   const zlib = require('node:zlib');
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-packblob-'));
@@ -206,7 +206,7 @@ test('packBlob concatenates gzip members and records tiling offsets; buildManife
 });
 
 test('buildManifest refuses a blob pack with a target missing its slice', async () => {
-  const { buildManifest } = await import('../../scripts/build-templates-manifest.mjs');
+  const { buildManifest } = await import('../../scripts/release/build-templates-manifest.mjs');
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-packblob2-'));
   const f = path.join(dir, 'e');
@@ -218,7 +218,7 @@ test('buildManifest refuses a blob pack with a target missing its slice', async 
 });
 
 test('buildManifest without a blob still emits schema 1 (no offsets leak in)', async () => {
-  const { buildManifest } = await import('../../scripts/build-templates-manifest.mjs');
+  const { buildManifest } = await import('../../scripts/release/build-templates-manifest.mjs');
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-packblob3-'));
   const f = path.join(dir, 'e');
@@ -234,7 +234,7 @@ test('buildManifest without a blob still emits schema 1 (no offsets leak in)', a
 
 // ---- the manifest states the engine recipe it was built from ---------------
 //
-// WHY THIS MATTERS. scripts/templates-drift.mjs asks "were the published engines
+// WHY THIS MATTERS. scripts/release/templates-drift.mjs asks "were the published engines
 // built from these sources?". Without a stamped recipe it cannot know, so it
 // DERIVES one from the release tag's tree — assuming the engines were built from
 // the sources at that tag. That assumption is the weak half of the check: cutting
@@ -282,7 +282,7 @@ test('stampRecipe honours an explicit --recipe', () => {
 // from the old behaviour, which is the whole thing this replaces.
 test('stampRecipe --no-recipe returns nothing and says so on stderr', () => {
   const r = spawnSync(process.execPath, ['-e',
-    `const {stampRecipe}=require(${JSON.stringify(path.join(repo, 'scripts/build-templates-manifest.mjs'))});`
+    `const {stampRecipe}=require(${JSON.stringify(path.join(repo, 'scripts/release/build-templates-manifest.mjs'))});`
     + `console.log(JSON.stringify(stampRecipe({'no-recipe': true}) ?? null));`],
     { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
@@ -317,7 +317,7 @@ test('stampRecipe throws loudly when the recipe cannot be computed', () => {
 test('stampRecipe is cwd-independent', () => {
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-cwd-'));
   const r = spawnSync(process.execPath, ['-e',
-    `const {stampRecipe}=require(${JSON.stringify(path.join(repo, 'scripts/build-templates-manifest.mjs'))});`
+    `const {stampRecipe}=require(${JSON.stringify(path.join(repo, 'scripts/release/build-templates-manifest.mjs'))});`
     + `console.log(stampRecipe({}));`], { cwd: elsewhere, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout.trim(), engineRecipe(worktreeSource()));
@@ -334,7 +334,7 @@ test('round trip: a stamped manifest satisfies templates-drift without deriving 
   fs.writeFileSync(file, JSON.stringify(m));
   // No --tag: deriving would be impossible, so a pass here proves the field was used.
   const r = spawnSync(process.execPath,
-    [path.join(repo, 'scripts/templates-drift.mjs'), '--manifest', file], { encoding: 'utf8' });
+    [path.join(repo, 'scripts/release/templates-drift.mjs'), '--manifest', file], { encoding: 'utf8' });
   const out = r.stdout + r.stderr;
   assert.match(out, /manifest\.recipe/, `expected the manifest recipe path to be taken:\n${out}`);
   assert.strictEqual(r.status, 0,

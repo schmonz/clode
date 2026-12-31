@@ -33,7 +33,7 @@ const { apeCmd } = require('../../libexec/ape-exec.cjs');
 // fixed-duration no-keystroke capture never blocks on the theme-onboarding or the
 // per-project trust prompt. Keyed by cwd (regenerated per run). If a future Claude Code
 // changes these keys, this is the one place to adjust (see e2e-tui verification).
-const { trustKey } = require('../../scripts/trust-key.cjs');
+const { trustKey } = require('../../scripts/release/trust-key.cjs');
 
 function seedClaudeProfile(home, opts = {}) {
   const profile = { hasCompletedOnboarding: true, theme: 'dark' };

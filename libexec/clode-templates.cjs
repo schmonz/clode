@@ -1,7 +1,7 @@
 'use strict';
 // The template manifest: the source of truth for which platforms clode can
 // cross-build a quaude for, and where to get each prebuilt tjs engine. Published
-// by CI (scripts/build-templates-manifest.mjs) alongside the engines; clode reads
+// by CI (scripts/release/build-templates-manifest.mjs) alongside the engines; clode reads
 // it for `build --list-targets` and `build --target Y`. The engines are blobulate-base
 // DATA (never executed on the build host), so a manifest + per-engine fetch is all
 // clode needs to cross-build for any target — no compiler. See the universal

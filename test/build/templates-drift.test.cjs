@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 
-const SCRIPT = path.resolve(__dirname, '../../scripts/templates-drift.mjs');
+const SCRIPT = path.resolve(__dirname, '../../scripts/release/templates-drift.mjs');
 const load = () => import(pathToFileURL(SCRIPT).href);
 
 const PUB = { files: [

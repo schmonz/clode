@@ -14,7 +14,7 @@ const path = require('node:path');
 const REPO = path.resolve(__dirname, '../..');
 const C = require('../../scripts/canonical-name.cjs');
 const { legsFor } = require('../../scripts/tjs-legs.mjs');
-const { deriveTag } = require('../../scripts/build-templates-manifest.mjs');
+const { deriveTag } = require('../../scripts/release/build-templates-manifest.mjs');
 
 function cliAsset(leg, version, floor) {
   return execFileSync(process.execPath,

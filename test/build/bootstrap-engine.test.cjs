@@ -15,7 +15,7 @@
 //
 // THE TRAP THIS FILE EXISTS TO AVOID. The obvious acceptance check for "is this
 // downloaded engine good enough for HEAD?" is `manifest.tjsPin == our pin`. It is
-// VACUOUS: scripts/templates-drift.mjs:15-20 records that the txiki pin has not moved
+// VACUOUS: scripts/release/templates-drift.mjs:15-20 records that the txiki pin has not moved
 // since 2026-07-06 while the patch stack moves weekly, so that comparison passes on a
 // three-week-old engine that is missing every fix since. Acceptance here is
 // scripts/engine-api-floor.cjs's real probe reporting `tjs-shim-ok` instead, and the

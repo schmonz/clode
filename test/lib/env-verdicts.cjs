@@ -506,13 +506,13 @@ const VERDICTS = [
       + 'for that same runtime check, and neither is a user-facing configuration point.' },
   { name: 'CLODE_UPSTREAM_NOTES_REEXEC', verdict: 'env-only',
     because: 'a SELF-SET re-exec sentinel, not a knob anyone is meant to set. '
-      + 'scripts/upstream-release-notes.mjs re-execs itself with NODE_USE_ENV_PROXY=1 when a '
+      + 'scripts/release/upstream-release-notes.mjs re-execs itself with NODE_USE_ENV_PROXY=1 when a '
       + 'proxy is configured and Node is not already honoring it; proxyReexecEnv() reads '
       + '`env[REEXEC_SENTINEL]` (line 284, the const at line 78) purely to guarantee "never '
       + 'twice" — the re-exec sets it in the child, and seeing it set is how the child knows '
       + 'not to re-exec again. Reached indirectly, which is why it had no verdict until '
       + 'test/lib/env-indirect.cjs. It is read by a release-notes DIAGNOSTIC run as `node '
-      + "scripts/upstream-release-notes.mjs`, never through clode dispatch, and it cannot "
+      + "scripts/release/upstream-release-notes.mjs`, never through clode dispatch, and it cannot "
       + 'change what any build produces; putting a loop-guard on --help would document an '
       + 'implementation detail as a feature.' },
   { name: 'CLODE_VERSION_DIR', verdict: 'absorbed',

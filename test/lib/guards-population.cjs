@@ -327,7 +327,7 @@ const GUARD_EXCLUSIONS = [
   },
   {
     file: 'pin-refresh.test.cjs',
-    because: 'unit tests of scripts/pin-refresh.cjs\'s three refreshers over mkdtemp pin files with the network stubbed: '
+    because: 'unit tests of scripts/release/pin-refresh.cjs\'s three refreshers over mkdtemp pin files with the network stubbed: '
       + 'READS_ARTIFACT fires on copying scripts/cosmocc-pin.cjs as the INPUT the cosmocc refresher rewrites, and the '
       + 'regular expressions check what the refresher wrote; it searches the repo for no class of finding.',
   },
@@ -1220,7 +1220,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // platform the pin carries. It is a developer's command run on a Renovate branch; it stops no build. What stops a
   // build on a stale checksum is each pin's own fetch-verify, already controlled (test/runtimes/node/clode-node.test.cjs,
   // test/runtimes/tjs/cosmocc-pin.test.cjs, test/build/clode-rcodesign.test.cjs).
-  { file: 'scripts/pin-refresh.cjs',
+  { file: 'scripts/release/pin-refresh.cjs',
     because: 'a developer command that rewrites a pin\'s checksums from the publisher\'s own; it gates no build, '
       + 'and test/build/pin-refresh.test.cjs holds each refresher to its stubbed publisher' },
   // MEASURED 2026-11-26, both halves, before writing this entry: the verdict half is the regex that reads the quaude's

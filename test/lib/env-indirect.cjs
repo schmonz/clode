@@ -8,7 +8,7 @@
 //
 //   libexec/host-provision.cjs:281   const ov = req.overrideEnv && env[req.overrideEnv];
 //   libexec/node-shim/modules/tty.cjs  tjs.env[name]          (name from _ttyEnv('CLODE_TTY_…'))
-//   scripts/upstream-release-notes.mjs env[REEXEC_SENTINEL]   (a const holding the name)
+//   scripts/release/upstream-release-notes.mjs env[REEXEC_SENTINEL]   (a const holding the name)
 //
 // Each of those reaches real, shipped `CLODE_*` names that the direct scan can never see.
 // CLODE_SHA256 / CLODE_TAR / CLODE_GZIP / CLODE_UNZIP / CLODE_TTY_MOUSE / CLODE_TTY_FOCUS /
@@ -126,7 +126,7 @@ const INDIRECT_SITES = [
     },
   },
   {
-    file: 'scripts/upstream-release-notes.mjs',
+    file: 'scripts/release/upstream-release-notes.mjs',
     reaches: ['CLODE_UPSTREAM_NOTES_REEXEC'],
     because: 'proxyReexecEnv() reads `env[REEXEC_SENTINEL]`, a module const holding the name.',
   },

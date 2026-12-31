@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
-import { recipe as engineRecipe, worktreeSource } from './engine-recipe.cjs';
+import { recipe as engineRecipe, worktreeSource } from '../engine-recipe.cjs';
 
 // inputs: [{ name, tag, engine, file, verified }] — name = target key (e.g.
 // 'linux-x64'), tag = platform-tag, engine = published asset filename, file =
@@ -39,14 +39,14 @@ export function buildManifest({ tjsPin, inputs, compression, blob, slices, recip
   // followups-design.md, "Follow-up 5".
   const manifest = blob ? { schema: 2, tjsPin, blob, targets } : { schema: 1, tjsPin, targets };
   // THE ENGINE RECIPE THESE TEMPLATES WERE BUILT FROM. Without it,
-  // scripts/templates-drift.mjs cannot know what the published engines are made
+  // scripts/release/templates-drift.mjs cannot know what the published engines are made
   // of and must DERIVE the recipe from the release tag's tree instead --
   // assuming the engines were built from the sources at that tag. That is a
   // proxy, not a fact, and it is the weaker half of the check: cutting a
   // release turns the drift gate green by assumption, and a republish from a
   // different commit resets the clock silently. Stamping the recipe makes the
   // green EVIDENCE. templates-drift already prefers this field the moment it
-  // appears (scripts/templates-drift.mjs:142-144), so this needs no flag day:
+  // appears (scripts/release/templates-drift.mjs:142-144), so this needs no flag day:
   // an older manifest keeps the derivation path, a newer one states its own.
   if (recipe) manifest.recipe = recipe;
   // Engines ship gzip'd (asset = <engine>.gz, or a gzip member inside the blob);
@@ -89,8 +89,8 @@ export function packBlob(inputs, { level = 9 } = {}) {
 // engine as `tjs-<leg>`; this maps those to the pack. ---
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { legsFor } from './tjs-legs.mjs';
-import canon from './canonical-name.cjs';
+import { legsFor } from '../tjs-legs.mjs';
+import canon from '../canonical-name.cjs';
 const { targetName, tagFor } = canon;
 
 // The manifest target key is the platform, not the build recipe: for a given

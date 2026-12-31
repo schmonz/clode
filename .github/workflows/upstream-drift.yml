@@ -209,7 +209,7 @@ jobs:
         if: failure()
         run: |
           VER="$(cat "$RUNNER_TEMP/upstream-version" 2>/dev/null || true)"
-          node scripts/upstream-release-notes.mjs --from "0.0.0-no-last-green-recorded" ${VER:+--to "$VER"}
+          node scripts/release/upstream-release-notes.mjs --from "0.0.0-no-last-green-recorded" ${VER:+--to "$VER"}
 
   # THE THIRD DAILY QUESTION, and the one nothing was asking: CAN CLODE CARVE NEWER
   # UPSTREAM THAN THE PIN YET?
@@ -277,7 +277,7 @@ jobs:
       - name: What did upstream say? (context only — a LEAD, never a cause)
         if: failure()
         run: |
-          node scripts/upstream-release-notes.mjs --from "0.0.0-no-last-green-recorded" \
+          node scripts/release/upstream-release-notes.mjs --from "0.0.0-no-last-green-recorded" \
             ${{ steps.upstream.outputs.version && format('--to "{0}"', steps.upstream.outputs.version) || '' }}
 
   # DOES ANY PLATFORM'S CARVE REACH A Bun.ant MEMBER THE SHIM DOES NOT ACCOUNT FOR? The surface is per

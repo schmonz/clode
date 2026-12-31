@@ -1,5 +1,5 @@
 'use strict';
-// Hermetic characterization of scripts/upstream-release-notes.mjs — the tool that
+// Hermetic characterization of scripts/release/upstream-release-notes.mjs — the tool that
 // prints what UPSTREAM SAID between two Claude Code versions when a job goes red.
 //
 // NO NETWORK, EVER, IN THE DEFAULT SUITE. Every parse/range/render test runs
@@ -21,7 +21,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { spawnSync, spawn } = require('node:child_process');
 
-const SCRIPT = path.join(__dirname, '../..', 'scripts', 'upstream-release-notes.mjs');
+const SCRIPT = path.join(__dirname, '../..', 'scripts', 'release', 'upstream-release-notes.mjs');
 const NODE = process.env.CLODE_NODE || process.execPath;
 
 // A stand-in for upstream's CHANGELOG.md: `## <version>` sections, newest first,
@@ -57,7 +57,7 @@ const FIXTURE = [
 ].join('\n');
 
 let mod;
-test.before(async () => { mod = await import('../../scripts/upstream-release-notes.mjs'); });
+test.before(async () => { mod = await import('../../scripts/release/upstream-release-notes.mjs'); });
 
 // A fetch that never touches a socket. `body` may be a string (200) or a status number.
 function fakeFetch(body) {

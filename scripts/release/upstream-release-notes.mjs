@@ -2,7 +2,7 @@
 // WHAT UPSTREAM SAID between two Claude Code versions — printed as a LEAD, and
 // never as an explanation.
 //
-// Usage: node scripts/upstream-release-notes.mjs --from 2.1.241 [--to 2.1.243] [--json]
+// Usage: node scripts/release/upstream-release-notes.mjs --from 2.1.241 [--to 2.1.243] [--json]
 //
 // WHY THIS EXISTS. Upstream has now broken clode twice with no change in this
 // repo — os.constants.errno in 2.1.238, and the Bun code-splitting repackage in

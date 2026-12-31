@@ -64,7 +64,7 @@ function pinnedNodeRefusal(platform, arch) {
     : `naude on ${platform}-${arch} is not supported (no pinned Node for this platform)`;
 }
 
-// nodejs.org's file name for one platform's Node: ONE copy, read by nodeAsset below and by scripts/pin-refresh.cjs
+// nodejs.org's file name for one platform's Node: ONE copy, read by nodeAsset below and by scripts/release/pin-refresh.cjs
 // (which fills node-pin.json's sha256s for a new version from that version's SHASUMS256.txt).
 function nodeAssetFilename(version, platform, arch) {
   const isWin = platform === 'win32';
@@ -148,7 +148,7 @@ async function ensurePinnedNode(opts = {}) {
   const store = nodeStore(env);
   return fetchVerifiedArchive({
     label: 'clode-node', what: 'node', asset, tmpRoot: path.join(store, '.tmp'),
-    download, verify, extract, log, refresh: 'node scripts/pin-refresh.cjs node',
+    download, verify, extract, log, refresh: 'node scripts/release/pin-refresh.cjs node',
     install: (extractedInto) => {
       flattenExtractedTopDir(extractedInto, path.join(store, PINNED_VERSION, `${platform}-${arch}`));
       if (!fs.existsSync(binPath)) {

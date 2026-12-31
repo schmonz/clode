@@ -66,7 +66,7 @@ function startMock() {
 // optional: without the key pre-approved (last 20 chars, as the bundle stores it)
 // the TUI stops on "Do you want to use this API key?" and swallows every
 // keystroke — which reads exactly like a hang.
-const { trustKey } = createRequire(import.meta.url)('../trust-key.cjs');
+const { trustKey } = createRequire(import.meta.url)('../release/trust-key.cjs');
 const profile = (cwdKey, platform = process.platform) => JSON.stringify({
   hasCompletedOnboarding: true,
   customApiKeyResponses: { approved: ['sk-ant-tui'], rejected: [] },

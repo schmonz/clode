@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { flooredAssetName } = require('../../scripts/floored-asset-name.cjs');
+const { flooredAssetName } = require('../../scripts/release/floored-asset-name.cjs');
 
 test('floored leg: dashed <os>-<floor>-<arch>, canonical os/arch', () => {
   assert.strictEqual(flooredAssetName('netbsd-amd64', '0.1.2', '9.4'), 'clode-0.1.2-netbsd-9.4-amd64');

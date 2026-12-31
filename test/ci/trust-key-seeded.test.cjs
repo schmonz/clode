@@ -2,7 +2,7 @@
 // A seeded ~/.claude.json trusts a project under the key upstream looks it up by: normalized, and on Windows spelled
 // with '/' (2.1.337's aMe). Keyed with the host's path as it is, the trust dialog painted on every Windows
 // update-notify capture through CI for 2e1b1e3f, and nothing off Windows could see it. This refuses a `projects` entry
-// whose key is not spelled through scripts/trust-key.cjs's trustKey.
+// whose key is not spelled through scripts/release/trust-key.cjs's trustKey.
 require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { trustKey } = require('../../scripts/trust-key.cjs');
+const { trustKey } = require('../../scripts/release/trust-key.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 // `projects: { [x]: {` (or `.projects = { [x]: {`) where x is anything but a trustKey(...) call
@@ -56,6 +56,6 @@ test('trustKey spells a project as upstream looks it up', () => {
   assert.strictEqual(trustKey('D:\\a\\clode\\clode', 'win32'), 'D:/a/clode/clode');
   assert.strictEqual(trustKey('/Users/x/./proj', 'darwin'), '/Users/x/proj');
   assert.ok(!RAW_KEY.test("projects: { [trustKey(cwdKey, platform)]: {"));
-  assert.ok(!RAW_KEY.test("projects: { [require('../scripts/trust-key.cjs').trustKey(DIR)]: {"));
+  assert.ok(!RAW_KEY.test("projects: { [require('../scripts/release/trust-key.cjs').trustKey(DIR)]: {"));
   assert.ok(RAW_KEY.test('projects: { [work]: { hasTrustDialogAccepted: true } },'));
 });

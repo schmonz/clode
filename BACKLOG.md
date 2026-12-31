@@ -665,7 +665,7 @@ measurement.
 #### `spike/quickjs/` is not a spike: separate the components (2026-08-23)
 
 A directory named `spike/` holds load-bearing infrastructure: `PINS.md` (read by `scripts/build-clode-main.mjs`,
-`scripts/build-templates-manifest.mjs` and `release.yml`), the engine patch stack, `atomic-shim.c`, and `qemu/` (used by
+`scripts/release/build-templates-manifest.mjs` and `release.yml`), the engine patch stack, `atomic-shim.c`, and `qemu/` (used by
 two CI actions). The patch stack is split across `engine/patches/` and repo-root `patches/` (the cosmo ones); that
 split already let `libtjs-cosmo.patch` rot for 13 commits with no cache invalidation (patched over in a6fc3e8 by widening
 the recipe's `FILES`). Candidate seams: one engine-recipe directory (pins, patches, shim, toolchain files), the VM rigs,
@@ -1087,7 +1087,7 @@ Unmeasured. The per-claim gap was not re-audited; a sweep listing test bodies wi
 
 #### Production build gates: 27 gate-shaped files still have no positive control (2026-09-12)
 
-Phase 5b put registered guards under `test/build-gates/` and a production-gate sweep over `libexec/` and `scripts/` in `test/lib/guards-population.cjs`. Controlled means one file has at least one controlled gate, not that its throw-sites are controlled: `libexec/clode-fuse.cjs` (now clode-build) had 17 throw-sites with 3 tripped by a control, `scc-merge.cjs` had 7 with none, including `assertNoRenamedFixedNames`, the "THE RATCHET" that caught a shipped merge renaming 336 property keys. Biggest uncontrolled names: `scripts/probe/apicheck.mjs`, `libexec/extract-claude-js.cjs`, `libexec/bun-shim.cjs`, `scripts/build-tjs.cjs`, `scripts/probe/bundle-shape.mjs`, `scripts/templates-drift.mjs`, `scripts/ci/upstream-drift-check.mjs`. Some of the 27 are false positives that want a reasoned `PRODUCTION_GATE_EXCLUSIONS` entry. Blind spots: no input half, and a gate whose refusal happens in another file is invisible.
+Phase 5b put registered guards under `test/build-gates/` and a production-gate sweep over `libexec/` and `scripts/` in `test/lib/guards-population.cjs`. Controlled means one file has at least one controlled gate, not that its throw-sites are controlled: `libexec/clode-fuse.cjs` (now clode-build) had 17 throw-sites with 3 tripped by a control, `scc-merge.cjs` had 7 with none, including `assertNoRenamedFixedNames`, the "THE RATCHET" that caught a shipped merge renaming 336 property keys. Biggest uncontrolled names: `scripts/probe/apicheck.mjs`, `libexec/extract-claude-js.cjs`, `libexec/bun-shim.cjs`, `scripts/build-tjs.cjs`, `scripts/probe/bundle-shape.mjs`, `scripts/release/templates-drift.mjs`, `scripts/ci/upstream-drift-check.mjs`. Some of the 27 are false positives that want a reasoned `PRODUCTION_GATE_EXCLUSIONS` entry. Blind spots: no input half, and a gate whose refusal happens in another file is invisible.
 
 Measured: `UNCONTROLLED_GATE_BASELINE = 27` and `GATE_SHAPED_FLOOR = 34` in test/lib/guards-population.cjs (2026-12-13).
 
