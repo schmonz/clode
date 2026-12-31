@@ -530,7 +530,10 @@ function driveTool(opts = {}) {
           : await runSide(side, which.bin, rules, opts, base);
       }
       const unshadowed = out.native.keychain && keychainShadowFinding('native', out.native.keychain);
-      if (unshadowed) throw new Error(`driveTool: ${unshadowed}`);
+      if (unshadowed) {
+        const why = out.native.status !== 0 && out.native.stderr ? ` (side stderr: ${out.native.stderr.slice(0, 600)})` : '';
+        throw new Error(`driveTool: ${unshadowed}${why}`);
+      }
       // quaude's --debug log, READ (test/lib/debug-log-gate.cjs): held to native's when native ran this turn, else to the
       // absolute rules. A finding fails the driver's test here, with the lines, whatever its own check says.
       if (out.quaude.debugLog !== undefined) {
