@@ -787,7 +787,7 @@ shTest("Solaris's `digest -a sha256` is accepted when nothing else in the chain 
 });
 
 // WHICH WORD IS THE DIGEST (fix wave W2b). Each tool in the chain, alone on PATH (the
-// rest shadowed broken), in its MEASURED single-file output format (scripts/sha256-field.sh
+// rest shadowed broken), in its MEASURED single-file output format (scripts/lib/sha256-field.sh
 // cites where each was measured), with a TMPDIR whose path holds a word of 64 hex digits.
 // The file hashed is under that TMPDIR, so the formats that print the path BEFORE the
 // digest put the decoy word first: read as "the first 64-hex word", that decoy is the

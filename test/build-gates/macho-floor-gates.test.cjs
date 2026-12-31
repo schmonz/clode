@@ -1,5 +1,5 @@
 'use strict';
-// scripts/macho-floor.cjs — the build-leg floor gate's verdict, driven by REAL `otool -l`
+// scripts/lib/macho-floor.cjs — the build-leg floor gate's verdict, driven by REAL `otool -l`
 // captures (test/fixtures/macho-floor/, first line normalized to drop the capture path):
 //   release-0.20260831.1-<arch>: the four slices of the published clode-0.20260831.1-macos
 //     (arm64 carries LC_BUILD_VERSION minos 14.0 under its 11.0 floor label — the defect
@@ -11,8 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 // The literal relative require below is what the build-gates population sweep reads to
-// know this guard controls scripts/macho-floor.cjs.
-const { floorFindings, parseOtoolLoadCommands, usesBuildVersion } = require('../../scripts/macho-floor.cjs');
+// know this guard controls scripts/lib/macho-floor.cjs.
+const { floorFindings, parseOtoolLoadCommands, usesBuildVersion } = require('../../scripts/lib/macho-floor.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const FIX = path.join(__dirname, '..', 'fixtures/macho-floor');
@@ -56,7 +56,7 @@ test('the parser reads the real captures', () => {
 });
 
 test('the CLI exits 1 naming the reason, 0 on a match', () => {
-  const cli = path.join(__dirname, '..', '..', 'scripts/macho-floor.cjs');
+  const cli = path.join(__dirname, '..', '..', 'scripts/lib/macho-floor.cjs');
   const bad = spawnSync(process.execPath, [cli, 'check', '11.0', path.join(FIX, 'release-0.20260831.1-arm64.otool.txt')], { encoding: 'utf8' });
   assert.strictEqual(bad.status, 1);
   assert.match(bad.stderr, /minos 14\.0, want 11\.0/);
@@ -73,7 +73,7 @@ const floorGateGuard = defineGuard({
     const i = yml.indexOf('    - name: Floor gate — shipped asset carries the pinned floor');
     const body = i < 0 ? '' : yml.slice(i, yml.indexOf('\n    - name:', i + 1));
     const findings = [];
-    if (!/node scripts\/macho-floor\.cjs check "\$\{\{ inputs\.macos-min \}\}"/.test(body)) findings.push('the macOS floor gate does not call scripts/macho-floor.cjs');
+    if (!/node scripts\/lib\/macho-floor\.cjs check "\$\{\{ inputs\.macos-min \}\}"/.test(body)) findings.push('the macOS floor gate does not call scripts/lib/macho-floor.cjs');
     if (/awk '\/cmd LC_(BUILD_VERSION|VERSION_MIN_MACOSX)/.test(body)) findings.push('the macOS floor gate re-grew an inline (untested) load-command parse');
     return { findings, examined: body ? 2 : 0 };
   },

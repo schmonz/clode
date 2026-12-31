@@ -757,7 +757,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/lib/rig-run.mjs',  // ADDED 2026-12-26: the tarball rule, moved here from netbsd-arm64-evidence.mjs with what the matrix recorder shares
     'scripts/lib/text-probe.cjs',
     'scripts/lib/tool-result.cjs',
-    'scripts/macho-floor.cjs',  // ADDED 2026-11-20: the build-leg macOS floor gate's verdict (new gate, born controlled)
+    'scripts/lib/macho-floor.cjs',  // ADDED 2026-11-20: the build-leg macOS floor gate's verdict (new gate, born controlled)
     'scripts/netbsd-arm64-evidence.mjs',  // ADDED 2026-11-21: the driven-local evidence writer's tarball rule (no secrets off the box; new gate, born controlled)
     'scripts/oracle-native-version.cjs',
     'scripts/patch-hunks.cjs',  // ADDED 2026-12-14: refuses a hunk git apply would place by nearest match (the canonical-LE reader hunk landed in the writer); born controlled by patch-hunks-gates

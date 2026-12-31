@@ -14,7 +14,7 @@
 // test/build-gates/macho-floor-gates.test.cjs are real `otool -l` captures, that release's among them.
 
 const fs = require('node:fs');
-const { compareVersions } = require('../libexec/version-compare.cjs');
+const { compareVersions } = require('../../libexec/version-compare.cjs');
 
 // Every LC_BUILD_VERSION minos and LC_VERSION_MIN_MACOSX version in `otool -l` text.
 function parseOtoolLoadCommands(text) {

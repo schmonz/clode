@@ -18,10 +18,10 @@ PIN=${BLINK_PIN:-$HERE/blink/PIN}
 die() { echo "build-blink: $*" >&2; exit 1; }
 
 # The tools scripts/bootstrap-engine.sh tries, in the same order, each read at the field it prints the digest in:
-# scripts/sha256-field.sh holds both, with where each format was measured. FILE is under TMPDIR, whose words can be
+# scripts/lib/sha256-field.sh holds both, with where each format was measured. FILE is under TMPDIR, whose words can be
 # 64 hex digits too, so the digest is read from its field, never searched for. A field that is not 64 lowercase hex
 # digits (a usage message, an escaped name) is no answer, and the next tool is tried.
-. "$HERE/scripts/sha256-field.sh"
+. "$HERE/scripts/lib/sha256-field.sh"
 sha256_of() {
   while read -r field h; do
     command -v "${h%% *}" >/dev/null 2>&1 || continue

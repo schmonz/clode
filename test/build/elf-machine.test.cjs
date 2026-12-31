@@ -1,5 +1,5 @@
 'use strict';
-// scripts/elf-machine.cjs: the CI arch gates' verdict, from the ELF header instead of
+// scripts/lib/elf-machine.cjs: the CI arch gates' verdict, from the ELF header instead of
 // file(1)'s prose. Run 44572930594: libmagic after 5.45 renamed e_machine 3 from
 // "Intel 80386" to "Intel i386", and the netbsd-i386 gate (/80386|Intel 386/) failed a
 // correct engine. One row per arch the legs use: the e_machine, byte order and class the
@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { ARCHES, readElfIdent, archMismatches } = require('../../scripts/elf-machine.cjs');
+const { ARCHES, readElfIdent, archMismatches } = require('../../scripts/lib/elf-machine.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 
@@ -74,7 +74,7 @@ test('the CLI: exit 0 on a match, 1 naming the reason on a mismatch or a non-ELF
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'elf-machine-'));
   const f = path.join(dir, 'tjs');
   fs.writeFileSync(f, elfHeader(3, 32, 'LE'));
-  const cli = path.join(REPO, 'scripts/elf-machine.cjs');
+  const cli = path.join(REPO, 'scripts/lib/elf-machine.cjs');
   const ok = spawnSync(process.execPath, [cli, 'check', 'i386', f], { encoding: 'utf8' });
   assert.strictEqual(ok.status, 0, ok.stderr);
   const bad = spawnSync(process.execPath, [cli, 'check', 'm68k', f], { encoding: 'utf8' });
@@ -96,7 +96,7 @@ function scanArchGates({ yml, legArches }) {
     examined++;
     const i = code.indexOf(step);
     const body = i < 0 ? '' : code.slice(i, code.indexOf('\n    - name:', i + 1));
-    if (!/node scripts\/elf-machine\.cjs check /.test(body)) findings.push(`${step}: does not check the ELF header via scripts/elf-machine.cjs`);
+    if (!/node scripts\/lib\/elf-machine\.cjs check /.test(body)) findings.push(`${step}: does not check the ELF header via scripts/lib/elf-machine.cjs`);
     if (/want=['"]?[^'"\s]*(80386|RISC-V|S\/390|PowerPC|MIPS|ARM)/.test(body)) findings.push(`${step}: still matches file(1) wording for the arch`);
   }
   for (const a of legArches) { examined++; if (!ARCHES[a]) findings.push(`leg arch '${a}' has no ELF expectation`); }

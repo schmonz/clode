@@ -24,7 +24,7 @@ const RELEASE_ROWS = [
   ['17.0', '17.0.0', 0, 'unicode: a missing part is 0'], ['18.0', '17.0.0', 1, 'unicode'], ['16.0', '17.0', -1, 'unicode'],
   // cmake: build-tjs's CMAKE_IGNORE_PREFIX_PATH gate
   ['3.23.0', '3.23', 0, 'cmake'], ['3.22.6', '3.23', -1, 'cmake'], ['4.0.2', '3.23', 1, 'cmake'], ['2.8.12', '3.23', -1, 'cmake'],
-  // macOS floors: scripts/macho-floor (LC_BUILD_VERSION from 10.14)
+  // macOS floors: scripts/lib/macho-floor (LC_BUILD_VERSION from 10.14)
   ['10.14', '10.14', 0, 'macos'], ['10.4', '10.14', -1, 'macos: numeric, not lexical'], ['10.13', '10.14', -1, 'macos'],
   ['11.0', '10.14', 1, 'macos'], ['10.6', '10.14', -1, 'macos'],
   // clode's date versions

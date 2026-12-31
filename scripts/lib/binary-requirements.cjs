@@ -5,7 +5,7 @@
 // WHY. Whether naude runs on a platform is a property of the Node binary naude embeds, not a belief
 // about Node: a Mach-O carries the oldest macOS it loads on (LC_BUILD_VERSION minos, or the older
 // LC_VERSION_MIN_MACOSX), and a dynamic ELF names the loader it needs (PT_INTERP: glibc's
-// /lib64/ld-linux-x86-64.so.2 does not exist on a musl box). scripts/macho-floor.cjs reads the same
+// /lib64/ld-linux-x86-64.so.2 does not exist on a musl box). scripts/lib/macho-floor.cjs reads the same
 // facts from `otool -l` TEXT, which only a Mac can produce; this reads the bytes.
 //
 // And whether THIS host can run a given file at all (runsOnFile, for scripts/lib/native-oracle.cjs), asked before it is run.

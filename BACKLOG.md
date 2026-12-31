@@ -1302,7 +1302,7 @@ Unmeasured. Per-platform base-install zstd survey; needs each OS's base install.
 
 #### The shipped macOS arm64 floor was 14.0, not the 11.0 it is labelled (2026-11-20)
 
-v0.20260831.1's arm64 slice and the bootstrap template engine `macos-11.0-arm64` (scripts/bootstrap-engine.manifest.json, templates-26.6.0-1a230d3, sha256 b8b05b31...) carry `LC_BUILD_VERSION minos 14.0`, so a macOS 11-13 arm64 Mac's dyld refuses them. The leg is fixed (a0a2d4e `'macos-min': '11.0'`; 95016d8 gates minos via scripts/macho-floor.cjs and test/runtimes/tjs/tjs-legs.test.cjs). Open: re-pin the bootstrap manifest to an engine measured at minos 11.0 (it limits only which Macs can BUILD), and measure a published release's arm64 slice at 11.0 (v0.20261125.1 is the newest tag; not measured here).
+v0.20260831.1's arm64 slice and the bootstrap template engine `macos-11.0-arm64` (scripts/bootstrap-engine.manifest.json, templates-26.6.0-1a230d3, sha256 b8b05b31...) carry `LC_BUILD_VERSION minos 14.0`, so a macOS 11-13 arm64 Mac's dyld refuses them. The leg is fixed (a0a2d4e `'macos-min': '11.0'`; 95016d8 gates minos via scripts/lib/macho-floor.cjs and test/runtimes/tjs/tjs-legs.test.cjs). Open: re-pin the bootstrap manifest to an engine measured at minos 11.0 (it limits only which Macs can BUILD), and measure a published release's arm64 slice at 11.0 (v0.20261125.1 is the newest tag; not measured here).
 
 Measured: HTTP range reads of the fat header and the arm64 slice's load commands, and otool -l of the downloaded release asset, captured into test/fixtures/macho-floor/ and refused by test/build-gates/macho-floor-gates.test.cjs (2026-11-20).
 

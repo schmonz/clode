@@ -64,7 +64,7 @@ function readElfIdent(buf) {
 // finding, never a pass: a gate that knows nothing about a leg must not wave it through.
 function archMismatches(arch, ident) {
   const want = ARCHES[arch];
-  if (!want) return [`no ELF expectation recorded for arch '${arch}' (add it to scripts/elf-machine.cjs)`];
+  if (!want) return [`no ELF expectation recorded for arch '${arch}' (add it to scripts/lib/elf-machine.cjs)`];
   const out = [];
   if (!want.machines.includes(ident.machine)) {
     out.push(`e_machine ${ident.machine} (0x${ident.machine.toString(16)}), want ${want.machines.join(' or ')}`);

@@ -217,14 +217,14 @@ KAT_EXPLICIT=
 # WHICH WORD: the digest is read from the field each tool prints it in, not as the
 # first 64-hex word anywhere in the output, because the file's path is in that output
 # too and a path can hold such a word (a temp dir, a cache keyed by digest). The tools,
-# their order and their fields are in scripts/sha256-field.sh, which
+# their order and their fields are in scripts/lib/sha256-field.sh, which
 # scripts/fetch-musl-loader.sh shares; a CLODE_SHA256 tool, whose format is not known,
 # is read at its first word, else its last. Only the tool's STDOUT is read for the
 # digest. Its stderr is kept apart for the report: pkgsrc's digest prints
 # "digest: illegal option -- a" there and then a good line on stdout.
 HASH_NL='
 '
-. "$REPO/scripts/sha256-field.sh"
+. "$REPO/scripts/lib/sha256-field.sh"
 HASHER_FIELD=
 
 hash_file() {
