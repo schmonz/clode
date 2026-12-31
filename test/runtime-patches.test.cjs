@@ -179,3 +179,47 @@ guardTests(defineGuard({
     return { findings, examined: names.length };
   },
 }));
+
+// Solaris headers declare the same codec names with different signatures.
+// Both renames must come from one required QuickJS patch, before cutils.h.
+const codecPatch = 'quickjs-ng-canonical-le-bytecode.patch';
+function codecInputs() {
+  const { PATCHES, orderedPatches } = require('../engine/patch-order.cjs');
+  const read = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  const patches = orderedPatches('quickjs-ng-').map(name => ({ name, text: read(path.join(PATCHES, name)) }));
+  return { patches, builder: read(path.join(__dirname, '../scripts/build-tjs.cjs')) };
+}
+
+guardTests(defineGuard({
+  name: 'QuickJS Solaris codec renames have one unconditional producer',
+  read: codecInputs,
+  control() {
+    const { patches } = codecInputs();
+    const patch = patches.find(p => p.name === codecPatch);
+    patch.text = patch.text.replace('qjs__b64_decode', 'broken_decode');
+    return { patches, builder: '' };
+  },
+  scan({ patches, builder }) {
+    const findings = [];
+    const names = /qjs__b64_(?:encode|decode)/;
+    if (names.test(builder) || builder.includes('fixupQjsSunosB64')) findings.push('duplicate Solaris codec fixup in build-tjs.cjs');
+    const producers = patches.filter(p => names.test(p.text));
+    if (producers.length !== 1 || producers[0].name !== codecPatch) {
+      findings.push('expected only ' + codecPatch + ' to supply the Solaris codec renames');
+    } else {
+      const { text } = producers[0];
+      const block = [
+        '+#if defined(__sun)',
+        '+#define b64_encode qjs__b64_encode',
+        '+#define b64_decode qjs__b64_decode',
+        '+#endif',
+        ' #include "cutils.h"',
+      ].join('\n');
+      const quickjs = text.split('\n+++ b/quickjs.c\n')[1]?.split('\ndiff --git ')[0];
+      if (!quickjs?.replace(/^\+\/\*[^*]*\*\/\n/gm, '').includes(block) ||
+          text.match(/qjs__b64_(?:encode|decode)/g).length !== 2)
+        findings.push('missing or duplicated Solaris codec block in ' + codecPatch);
+    }
+    return { findings, examined: patches.length };
+  },
+}));

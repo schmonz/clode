@@ -718,26 +718,6 @@ function fixupLwsIpv6PrefGuard(dir) {
   console.log('fixup lws-ipv6-pref-guard: applied');
 }
 
-function fixupQjsSunosB64(dir) {
-  // Solaris system headers declare b64_encode/b64_decode with different
-  // signatures; quickjs.c's file-local (static) codec of the same name is a
-  // conflicting-types compile error there (dispatch #6, 2026-07-10). Rename
-  // ours via macro under __sun — quickjs-ng upstream candidate.
-  const f = path.join(dir, 'deps/quickjs/quickjs.c');
-  const src = fs.readFileSync(f, 'utf8');
-  if (src.includes('qjs__b64_encode')) {
-    console.log('fixup qjs-sunos-b64: already applied');
-    return;
-  }
-  const anchor = '#include "cutils.h"\n';
-  if (!src.includes(anchor)) {
-    throw new Error('fixup qjs-sunos-b64: anchor not found (quickjs changed under the pin — re-derive the fixup)');
-  }
-  const guard = '#if defined(__sun)\n/* Solaris headers declare b64_encode/b64_decode (other signatures);\n   rename quickjs\'s file-local codec to dodge the clash. */\n#define b64_encode qjs__b64_encode\n#define b64_decode qjs__b64_decode\n#endif\n';
-  fs.writeFileSync(f, src.replace(anchor, guard + anchor));
-  console.log('fixup qjs-sunos-b64: applied');
-}
-
 function fixupMemMallocHOpenbsd(dir) {
   // txiki's src/mem.c falls through to #include <malloc.h> on every platform
   // that is not mimalloc/Apple — OpenBSD removed malloc.h entirely and
@@ -3934,7 +3914,6 @@ if (buildOnly) {
   fixupLwsIpv6PrefGuard(tjsDir);
   fixupMemMallocHOpenbsd(tjsDir);
   fixupLibuvSunosDefpath(tjsDir);
-  fixupQjsSunosB64(tjsDir);
   fixupPosixSocketSunosMsghdr(tjsDir);
   fixupLibuvBsdForkSpawn(tjsDir);
   fixupLibuvMidnightbsd(tjsDir);
