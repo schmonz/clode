@@ -160,6 +160,28 @@ test('a node:* provider says it finished once it has judged, with cells or none,
   assert.deepEqual(said, ['test/shim/shim-surface.test.cjs']);
 });
 
+test('a moved shim driver replaces only its own historical records, even when it judged nothing', () => {
+  const names = ['node-shim-differential.test.cjs', 'node-shim-member-behavior.test.cjs', 'shim-surface.test.cjs'];
+  const prior = (file) => Object.freeze(record({ driverFiles: Object.freeze([file]) }));
+  const old = names.map(name => prior(`test/${name}`));
+  const other = prior('test/unmoved.test.cjs');
+  for (const [i, name] of names.entries()) {
+    const driver = `test/shim/${name}`;
+    assert.ok(NODE_API_PROVIDERS.includes(driver));
+    const sameName = prior(`test/other/${name}`);
+    const before = Object.freeze([...old, sameName, other]);
+    const kept = [...old.filter(r => r !== old[i]), sameName, other];
+    const fresh = record({ driverFiles: [driver], verdict: 'diverge' });
+    const files = [driver, 'test/shim/unmoved.test.cjs'];
+    assert.deepEqual(new Set(REC.mergeRecords(before, [fresh], files)), new Set([...kept, fresh]));
+    assert.deepEqual(new Set(REC.mergeRecords(before, [], files)), new Set(kept));
+    assert.match(REC.leftStanding(before, files, records => {
+      assert.deepEqual(records, [old[i]], 'judge the original historical identity without rewriting its driver');
+      return new Map([[ROW, 'green']]);
+    }), /still holds 1 green/);
+  }
+});
+
 // Review N4: the recorder stopped before writing when it had no record, and the file went on saying green.
 test('a run that judged nothing takes the earlier greens of its tests with it, and says so; one that never got to judge says what it left', () => {
   const old = [record(), record({ row: 'tool:Read:print', driverFiles: [HERE] })];

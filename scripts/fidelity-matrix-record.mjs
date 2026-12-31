@@ -177,10 +177,17 @@ export function normalizeRecords(records, { platform, commit, engineCommit = nul
   return out;
 }
 
+// Match the three pre-move rig drivers only when deciding which records a
+// run owns. Freshness still uses the exact driver paths the evidence names.
+const movedDrivers = new Map([
+  'node-shim-differential.test.cjs', 'node-shim-member-behavior.test.cjs', 'shim-surface.test.cjs',
+].map(name => [`test/${name}`, `test/shim/${name}`]));
+const ownedBy = (record, files) => (record.driverFiles || []).some(f => files.includes(f) || files.includes(movedDrivers.get(f)));
+
 // The files that ran own their cells: what the file held for them goes, even where this run judged nothing (a cell this
 // tree could not measure must not stand on an old answer). The rest stay. Sorted, so a diff shows only what changed.
 export function mergeRecords(previous, fresh, files) {
-  const kept = previous.filter((r) => !(r.driverFiles || []).some((f) => files.includes(f)));
+  const kept = previous.filter((r) => !ownedBy(r, files));
   const key = (r) => [r.row, r.subject, r.verdict, (r.driverFiles || []).join(' '), r.detail || ''].join('\0');
   return [...kept, ...fresh].map((r) => [key(r), r]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, r]) => r);
 }
@@ -194,7 +201,7 @@ export function resultsProblem(run, rel) {
 
 // What a run that judged nothing leaves in the file, in words, or null: the greens of an earlier run of the same tests.
 export function leftStanding(before, files, states = cellStates) {
-  const n = [...states(before.filter((r) => (r.driverFiles || []).some((f) => files.includes(f)))).values()].filter((s) => s === 'green').length;
+  const n = [...states(before.filter((r) => ownedBy(r, files))).values()].filter((s) => s === 'green').length;
   return n ? `unchanged, and still holds ${n} green cell(s) from an earlier run of these tests, which this run did NOT check` : null;
 }
 function saveRecords(file, records) {
