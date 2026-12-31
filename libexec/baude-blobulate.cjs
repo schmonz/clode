@@ -49,10 +49,19 @@ function copyInto(outFd, src, hash) {
       if (n === 0) return total;
       const chunk = buf.subarray(0, n);
       if (hash) hash.update(chunk);
-      for (let off = 0; off < n;) off += fs.writeSync(outFd, chunk, off, n - off);
+      if (outFd !== null) {
+        for (let off = 0; off < n;) off += fs.writeSync(outFd, chunk, off, n - off);
+      }
       total += n;
     }
   } finally { fs.closeSync(inFd); }
+}
+
+function payloadHash(loader, guest) {
+  const hash = crypto.createHash('sha256');
+  copyInto(null, loader, hash);
+  copyInto(null, guest, hash);
+  return toHex(new Uint8Array(hash.digest()));
 }
 
 function encodeTrailer({ payloadOffset, loaderLen, claudeLen, sha256, version }) {
@@ -189,4 +198,4 @@ function decodeTrailer(t, fileSize) {
   };
 }
 
-module.exports = { hostTag, partialOwner, blobulateBaude, readTrailer, readTrailerFromFile, carriesBlink, TRAILER_SIZE };
+module.exports = { payloadHash, hostTag, partialOwner, blobulateBaude, readTrailer, readTrailerFromFile, carriesBlink, TRAILER_SIZE };

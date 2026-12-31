@@ -72,7 +72,7 @@ function clodeHelp(version, kind) {
 //
 // `kind` is WHICH ENTRY POINT this is, and therefore which table: 'shipped' (the
 // built clode binary — the default, and what the esbuilt bundle's own self-run below
-// passes) or 'checkout' (scripts/stage0.mjs, which has `bootstrap` besides). It is an
+// passes), 'checkout' (scripts/stage0.mjs), or 'private-lift' (export only). It is an
 // argument rather than a sniff (no __dirname heuristic, no env var) because the entry
 // point is the one thing that genuinely knows.
 // The path clode-build.cjs's stageRelaunchArgv relaunches as a staging child: THIS entry,
@@ -124,7 +124,8 @@ async function main(argv, opts = {}) {
   // 1. Match argv against the surface THIS entry point has. Everything below reads
   //    `cmd` — no branch here compares args[0] to a string, which is the whole point
   //    of the table.
-  const kind = opts.kind === 'checkout' ? 'checkout' : 'shipped';
+  const kind = opts.kind === 'checkout' || (opts.kind === 'private-lift' && typeof opts.lift === 'function')
+    ? opts.kind : 'shipped';
   const surface = surfaceFor(kind);
   const cmd = parseArgv(args, surface);
 
@@ -306,6 +307,25 @@ async function main(argv, opts = {}) {
   if (cmd.verb === 'read-anthropic-tea-leaves') {
     await watch.clodeWatch('manual', { env, libexec: LIBEXEC, node });
     return process.exit(0);
+  }
+
+  if (cmd.verb === 'lift') {
+    if (kind === 'private-lift' && !cmd.flags['--build'] && opts.liftBuild) {
+      if (!path.isAbsolute(opts.liftBuild)) return usage('lift requires an absolute CLODE_LIFT_BUILD');
+      cmd.flags['--build'] = opts.liftBuild;
+    }
+    if (kind === 'private-lift' && opts.liftInstalled &&
+        !['--guest', '--map', '--work', '--out'].some(flag => flag in cmd.flags)) {
+      const library = await opts.liftInstalled(cmd.flags);
+      process.stdout.write(library + '\n');
+      return;
+    }
+    for (const flag of ['--guest', '--map', '--build', '--work', '--out']) {
+      if (!cmd.flags[flag]) return usage('lift requires ' + flag);
+    }
+    const library = await opts.lift(cmd.flags);
+    process.stdout.write(library + '\n');
+    return;
   }
 
   // 9. `node scripts/stage0.mjs bootstrap [--target P] [--out PATH]`: build clode

@@ -256,6 +256,21 @@ function discoverTestFiles(dir) {
 // convention for `skip` reasons, which this mirrors).
 const GUARD_EXCLUSIONS = [
   {
+    file: 'cli-surface.test.cjs',
+    because: 'exercises the exported CLI and resolves the private entry point to run it in a child process. '
+      + 'Assertions check command results and help text without scanning repository source.',
+  },
+  {
+    file: 'lift-local.test.cjs',
+    because: 'reads synthetic files from its temporary workspace and runs the private CLI as a child. '
+      + 'It checks file contents and command results without scanning repository source.',
+  },
+  {
+    file: 'lift-stage.test.cjs',
+    because: 'the watcher test reads its own synthetic release maps and checksums and checks the messages from '
+      + 'its simulated scheduler and channel. It inspects no repository source for findings.',
+  },
+  {
     file: 'borrowed-login.test.cjs',
     because: 'behavioural tests of test/borrowed-login.cjs over a fake `security`, a fake home and a mock API it makes itself: '
       + 'READS_ARTIFACT fires on the pinned native it RUNS a turn on, and the regular expressions check that turn\'s screen '

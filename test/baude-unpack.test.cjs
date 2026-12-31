@@ -207,7 +207,8 @@ test('baude: the default is direct only on a proven host', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const s = await setup(t);
-  const r = s.run();
+  // Exercise the host default even when the surrounding gate forces a mode.
+  const r = s.run([], { BAUDE_MEMORY: undefined, BLINK_LIFT: undefined });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, 'hello\n');
   const line = memoryLog(s);

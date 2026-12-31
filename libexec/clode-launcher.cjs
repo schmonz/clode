@@ -24,7 +24,7 @@ const { readTrailerFromFile, partialOwner } = require('./baude-blobulate.cjs');
 const update = require('./clode-update.cjs');
 const { downloadFile, sha256Of } = require('./clode-net.cjs');
 
-const { versionsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions, updateModeFor, isVersion,
+const { validVersions, versionsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions, updateModeFor, isVersion,
   sweepDeadPartials, FETCH_PARTIAL, baudeUnpackDir } = require('./clode-launch.cjs');
 
 function realOrSelf(p) { try { return fs.realpathSync(p); } catch { return p; } }
@@ -219,6 +219,14 @@ async function fetchIntoVersions(env, ctx = {}) {
     stderr.write(`clode: ${dest} does not match the ${ver} manifest's sha256 for ${r.provider}${keepOnFailure
       ? ` (that upstream's updater on ${platform} writes the manifest's bytes is UNVERIFIED)` : ''}; fetching it again\n`);
   }
+  if (r.route === 'baude' && ctx.ensureLiftMap && env.CLODE_LIFT !== '0' &&
+      !env.BLINK_LIFT && !env.BAUDE_MEMORY && validVersions(dir).some(v => v.version !== ver && !checkLauncherFloor(v.version))) {
+    if (env.CLODE_LIFT_LATEST === '1') {
+      stderr.write('clode: requesting the latest release before translation, startup may be slow\n');
+    } else {
+      await ctx.ensureLiftMap(ver, sum, env);
+    }
+  }
   fs.mkdirSync(dir, { recursive: true });
   // An earlier fetch killed mid-download (Ctrl-C on the first `claude`) left its ~324 MB partial; its pid is dead.
   sweepDeadPartials(dir, FETCH_PARTIAL);
@@ -361,7 +369,8 @@ async function prepareVersion(v, c) {
   if (route === 'baude' && baudeRefusal(c.env)) throw new Error(baudeRefusal(c.env));
   knownFormat(v, c.env, c.detect);
   const exe = await prepare(v.path, route, c.env,
-    { blink: c.blink, loader: c.loader, blobulate: c.blobulate, checkInput: c.checkInput });
+    { blink: c.blink, loader: c.loader, blobulate: c.blobulate, checkInput: c.checkInput,
+      verifyPayload: !!c.chooseLift });
   return { exe, route };
 }
 
@@ -377,6 +386,11 @@ async function updateVersions(ctx) {
   };
   const got = await fetchIntoVersions(c.env, c);
   const { exe, route } = await prepareVersion(got, c);
+  if (route === 'baude' && c.chooseLift && c.env.CLODE_LIFT !== '0' &&
+      !c.env.BLINK_LIFT && !c.env.BAUDE_MEMORY) {
+    try { await c.chooseLift([got], c.env); }
+    catch (e) { c.stderr.write('clode: skipping translation: ' + e.message + '\n'); }
+  }
   return { ...got, exe, route };
 }
 
@@ -432,6 +446,8 @@ async function launch(args, ctx) {
   let exe;
   let route;
   let selected = null;
+  let lift = null;
+  let retained = [];
   let dir = null;
   let rest = args;
   try {
@@ -459,6 +475,22 @@ async function launch(args, ctx) {
         await fetchIntoVersions(c.env, c);
         selected = selectVersion(dir);
       }
+      if (here === 'baude' && c.chooseLift && c.env.CLODE_LIFT !== '0' &&
+          !c.env.BLINK_LIFT && !c.env.BAUDE_MEMORY) {
+        try {
+          const choice = await c.chooseLift(validVersions(dir), c.env);
+          if (choice) {
+            const other = c.env.CLODE_LIFT_LATEST === '1' ? choice.selected : selected;
+            retained = [other.version, other.path];
+            if (choice.selected.version === selected.version || c.env.CLODE_LIFT_LATEST !== '1') {
+              lift = choice;
+              selected = choice.selected;
+            }
+          }
+        } catch (e) {
+          c.stderr.write('clode: skipping translation: ' + e.message + '\n');
+        }
+      }
       ({ exe, route } = await prepareVersion(selected, c));
     }
   } catch (e) {
@@ -468,13 +500,14 @@ async function launch(args, ctx) {
   }
   const env = launchEnv(c.env, { self: c.self, platform: c.platform, updateMode: updateModeFor(route), route,
     stderr: c.stderr });
+  if (lift) Object.assign(env, lift.env);
   const child = execChild({ file: exe, args: rest, env, spawn: c.spawn, procOn: c.procOn, procOff: c.procOff,
     exit: c.exit, stderr: c.stderr });
   // Prune only once the chosen version is running, never the one just chosen, and only on a user's launch (a
   // self-spawn is not the moment to tidy up), and only where clode can see which versions are in use (prunesHere):
   // deleting a running version is worse than keeping an old one.
   if (selected && prunesHere(c.platform, route)) {
-    try { c.prune(dir, { keep: [selected.version, selected.path], env: c.env }); } catch (e) {
+    try { c.prune(dir, { keep: [selected.version, selected.path, ...retained], env: c.env }); } catch (e) {
       c.stderr.write(`clode: pruning stopped: ${String(e && e.message || e).replace(/^clode: /, '')}\n`);
     }
   }

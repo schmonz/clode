@@ -1,0 +1,134 @@
+Blink 0065: match a register library to the loaded ELF, map and translator.
+
+--- a/blink/liftabi.h
++++ b/blink/liftabi.h
+@@ -31,2 +31,9 @@
+
++// ABI 2 extends the original descriptor with three SHA-256 digests.
++#define LIFT_ABI_IDENTIFIED 2
++struct LiftLib2 {
++  struct LiftLib base;
++  uint8_t guest[32], map[32], translator[32];
++};
++
+ // One completed PREFIX.PID recording. Bits after the header correspond to
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -337,2 +337,3 @@
+   _Atomic(const struct LiftLib *) lift;
++  bool liftguestmatches;  // full ELF at program load, ABI 2 only
+   _Atomic(bool) liftretired;
+--- a/blink/lift.h
++++ b/blink/lift.h
+@@ -3,2 +3,3 @@
+ #include <stdbool.h>
++#include <stddef.h>
+ #include "liftabi.h"
+@@ -11,2 +12,3 @@
+ bool LiftMapSkew(u64 top, u64 guest);
++void LiftIdentify(struct System *, const void *, size_t);
+ void LiftLoad(struct Machine *);
+--- a/blink/loader.c
++++ b/blink/loader.c
+@@ -19,2 +19,3 @@
+ #include "loader.h"
++#include "lift.h"
+ #include <errno.h>
+@@ -917,2 +918,3 @@
+     } else if (READ32(map) == READ32("\177ELF")) {
++      LiftIdentify(m->system, map, mapsize);
+       execstack = LoadElf(m, elf, (Elf64_Ehdr_ *)map, mapsize, fd);
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -3,2 +3,3 @@
+ #include "lift.h"
++#include "sha256.h"
+ #include <errno.h>
+@@ -172,2 +173,24 @@
+
++// The test launcher supplies three lowercase SHA-256 values in order,
++// guest:map:translator. The descriptor cannot supply its own expectations.
++static const char *CheckIdentity(const struct LiftLib2 *lib) {
++  const uint8_t *fields[] = {lib->guest, lib->map, lib->translator};
++  const char *errors[] = {"guest identity mismatch", "map identity mismatch",
++                          "translator identity mismatch"};
++  const char *hex = "0123456789abcdef";
++  const char *p = getenv("BLINK_LIFT_EXPECTED");
++  unsigned i, j;
++  const char *invalid = "missing or invalid identity";
++  if (!p || strlen(p) != 194 || p[64] != ':' || p[129] != ':') return invalid;
++  for (i = 0; i < 3; ++i) {
++    if (strspn(p, hex) != 64) return invalid;
++    for (j = 0; j < 32; ++j) {
++      if (p[2 * j] != hex[fields[i][j] >> 4] ||
++          p[2 * j + 1] != hex[fields[i][j] & 15]) return errors[i];
++    }
++    if (i < 2) p += 65;
++  }
++  return 0;
++}
++
+ static const char *LoadImage(const uint8_t *file, size_t filelen) {
+@@ -180,3 +203,3 @@
+   uint64_t dynrela = 0, dynrelasz = 0, dynrelaent = 0;
+-  uint64_t libaddr = 0;
++  uint64_t libaddr = 0, libsize = 0;
+   uint8_t *prot = 0;
+@@ -271,4 +294,6 @@
+     if (!strcmp(str, "lift_lib") && R16(s->shndx) &&
+-        Covered(ph, nph, R64(s->value), sizeof(struct LiftLib), PF_R_))
++        Covered(ph, nph, R64(s->value), sizeof(struct LiftLib), PF_R_)) {
+       libaddr = R64(s->value);
++      libsize = R64(s->size);
++    }
+   }
+@@ -324,7 +349,23 @@
+   }
+-  if (g_lib->abi != LIFT_ABI) {
++  if (g_lib->abi == LIFT_ABI_IDENTIFIED) {
++    if (libsize < sizeof(struct LiftLib2) ||
++        !Covered(ph, nph, libaddr, sizeof(struct LiftLib2), PF_R_)) {
++      problem = "short ABI 2 descriptor";
++      goto fail;
++    }
++    if (g_lib->memory != LIFT_MEMORY_REGISTERS) {
++      problem = "ABI 2 requires register translations";
++      goto fail;
++    }
++    problem = CheckIdentity((const struct LiftLib2 *)g_lib);
++    if (problem) goto fail;
++  } else if (g_lib->abi != LIFT_ABI) {
+     static char abi_reason[96];
+-    snprintf(abi_reason, sizeof abi_reason, "made for another Blink (abi %u, want %u)",
+-             g_lib->abi, LIFT_ABI);
++    snprintf(abi_reason, sizeof abi_reason, "made for another Blink (abi %u, want %u or %u)",
++             g_lib->abi, LIFT_ABI, LIFT_ABI_IDENTIFIED);
+     problem = abi_reason;
++    goto fail;
++  }
++  if (g_lib->abi == LIFT_ABI && getenv("BLINK_LIFT_EXPECTED")) {
++    problem = "expected ABI 2";
+     goto fail;
+@@ -495,2 +536,15 @@
+
++// Use the original ELF mapping before LoadElf changes it. Each exec
++// gets a new System. ABI 1 and plain execution do no hashing here.
++void LiftIdentify(struct System *s, const void *image, size_t size) {
++  struct Sha256 ctx;
++  uint8_t digest[32];
++  if (!g_lib || g_lib->abi != LIFT_ABI_IDENTIFIED) return;
++  Sha256Init(&ctx);
++  Sha256Update(&ctx, image, size);
++  Sha256Final(&ctx, digest);
++  s->liftguestmatches =
++      !memcmp(digest, ((const struct LiftLib2 *)g_lib)->guest, sizeof digest);
++}
++
+ void LiftLoad(struct Machine *m) {
+@@ -507,2 +561,6 @@
+     Refuse("needs memory kind %u", g_lib->memory);
++    return;
++  }
++  if (g_lib->abi == LIFT_ABI_IDENTIFIED && !m->system->liftguestmatches) {
++    Refuse("guest identity mismatch");
+     return;

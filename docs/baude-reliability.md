@@ -2352,9 +2352,9 @@ direct` line, `GATE-EXIT=0`, `SIG-EXIT=0`, and no scratch left after the run.
 The Ubuntu arm64 row is from the shared ordinary gate report at
 `baude-arm64-drop/lift1-gate/report-lift1-ubuntu-arm64.txt` (local cksum
 `785172059 26766`). It has one page-table memory line, `GATE-EXIT=0`,
-`SIG-EXIT=0`, and records scratch removal and 27 copied logs. The relay lost
-authentication after the gate started, so its separate VM/Mac report checksum
-comparison is UNVERIFIED.
+`SIG-EXIT=0`, and records scratch removal and 27 copied logs. On December 30
+the relay ran `cksum report-lift1-ubuntu-arm64.txt` on the Mac and VM.
+Both returned `785172059 26766`.
 
 The OpenBSD amd64 row is from
 `baude-arm64-drop/lift1-gate/report-lift1-ob-amd64.txt` (cksum
@@ -2371,17 +2371,1211 @@ container was removed after the verified pull.
 The separate direct-memory trial on NetBSD amd64 at `6fcf71bf` failed before
 its soak: `BAUDE_MEMORY=direct` exited 250 with `mmap() crisis` while its
 fixed guest map could not be placed (report `report-direct-nb-amd64.txt`,
-cksum `1307918973 3320`). The ordinary gate after the host restriction
-measured a page-table choice; an explicit direct request after that change is
-UNVERIFIED. The separate Ubuntu arm64 direct-memory trial was not run after
-the relay lost authentication; the ordinary gate measured its page-table
-default. Neither host joins the proven-direct list.
+cksum `1307918973 3320`). On `d7ed6a35`, the ordinary gate also tested
+an explicit direct request with a small guest. From `lift1-gate/`,
+`grep 'BAUDE_MEMORY=direct' sig/{nb-amd64,ubuntu-arm64}/t-baude-unpack.log`
+shows the NetBSD test skipped with `memory: page table (not possible on this host)`.
+The test checks exit 0 and `hello` before skipping, so the fallback worked.
+The Ubuntu test passed with direct memory. That single guest does not
+establish that the full workload can run 100 times in direct memory.
+Both ordinary gates reported page tables as the default. Neither host joins
+the proven-direct list.
+
+On Ubuntu arm64, the separate December 30 trial at `d7ed6a35` used
+`sh src/direct-memory/run-ubuntu-arm64.sh` from the gate kit. In
+`report-direct-ubuntu-arm64.txt` (`cksum` gave `2074703771 1282`),
+`grep -E 'VERDICT|soak direct|seconds:|STEP8-EXIT'` shows **331 passed,
+1 failed, 39 skipped** and **100/100** direct launches without a library
+(5/5/6 seconds minimum/median/maximum). The trial exited 1. The test
+for the default inherited `BAUDE_MEMORY=direct` and expected a page table.
+The relay's saved assertion at `test/baude-unpack.test.cjs:219` showed
+`memory: direct`. The ordinary gate above exercised the actual default.
+The trial script reported scratch removal.
 
 Plan scratch cleanup: after the ordinary gates,
 `find ~/lift-green/plan1 -type f -name '*.so'` on pet found none. The seven
 translated libraries made there (`hard`, `vec`, `litmus`, both Claude targets,
 and the arm64 `hard` and `litmus`) were removed by explicit path. A search
 under the shared `baude-arm64-drop` tree found no copies of those Claude or
-arm64 fixture libraries. The M1 VMs' private scratch was not independently
-searched after the relay lost authentication; their ordinary gate reports
-record scratch removal.
+arm64 fixture libraries. On December 30 the relay also checked
+`~/scratch-baude` on the M1 VMs. Neither ordinary scratch directory
+remained. The relay found no translated library there on either guest.
+
+## Page-table experiment under PIE (2026-12-30)
+
+At `659e0f3e` a handwritten kind 3 library handles register operations.
+It returns to Blink at a guest memory instruction. The packaged launcher
+can select page tables before loading the guest. The ordinary host defaults
+are unchanged. **The translated release remains blocked.** This trial
+doesn't exercise generated libraries or the full translated workload.
+
+On Linux x64, `readelf -h /tmp/b3/blink` reported DYN and
+`readelf -d /tmp/b3/blink` reported NOW PIE. With `BLINK_BUILT=/tmp/b3`,
+`node --test test/blink-lift.test.cjs test/baude-unpack.test.cjs` passed
+84 tests with zero failures or skips. See `baude-arm64-drop/table-trial-1230/final.log`.
+
+- The guest mapped the 32 GiB interval from Plan 1 run 53 and returned
+  `mapped: 1042`. A separate test chose a page from the running process's
+  maps. Guest address `0x5cafe8ad0000` plus the direct offset would land
+  at `0x5eafe8ad0000`, inside Blink's executable mapping. With page tables
+  the guest wrote that page and returned `mapped: 1042`.
+- A protected increment faulted once, retried in Blink, updated the word
+  once and resumed translated execution. This also exposed a parity flag
+  error in plain Blink. Patch 0064 preserves parity across signal delivery
+  and return. The test compares arithmetic flags only.
+
+For the timing check, append the trial kit's `measure.cjs` to a scratch
+copy of `test/blink-lift.test.cjs` called `test/measure.cjs`. With the
+same build, `node --test --test-name-pattern=^measure test/measure.cjs`
+reported 100/100 successful code changes, including 50 with `-j`.
+Each logged one drop and printed `loop=1042 after=42` (see `measure.log`).
+Across 15 alternating pairs of 100,000 tiny calls under `-m`, median wall
+time including startup was 36.17 ms plain and 113.30 ms with the library.
+The library adds a marker and disables the JIT. These timings include
+both effects and cannot predict Claude Code throughput.
+
+On Ubuntu arm64 the relay built all 64 patches. `readelf -h b/blink`
+showed AArch64 DYN and `readelf -d b/blink` showed NOW PIE. With this build
+and the prebuilt guests, `BAUDE_MEMORY=direct node --test --test-name-pattern=default test/baude-unpack.test.cjs`
+passed 1/1. The test now clears the inherited override for the child.
+This targeted check leaves the original Step 8 result unchanged.
+
+With the override unset, the same lift and unpack files passed 77 tests
+with zero failures and seven skips. Six needed root or a different /proc
+setup. The live PIE overlap test requires Linux x64. The fixed interval
+from run 53, fault and resume, and concurrent code change all passed.
+The same measurement command reported 100/100 successful retirements
+including 50 with `-j`. Median time for 100,000 calls was 8.99 ms plain
+and 22.86 ms with the library. The relay removed its scratch. See
+`table-trial-1230/results-ubuntu-arm64.BMS89I/report.txt` (cksum
+`728170700 3258`) and the three TAP logs alongside it.
+
+## First generated page-table blocks (2026-12-30)
+
+The user accepted native M1 translation timing to start Plan 2. Timing
+inside an M1 VM is still outstanding. On the M1 Mac, `sh measure.sh` from
+`table-trial-1230/timing-mac.tgz` ran the earlier Remill .8 prototype
+with one worker. For hard, vec and litmus it translated 19, 90 and 38
+functions respectively to two targets in 3.97, 0.45 and 1.00 seconds.
+The first run used 0.31 CPU seconds. Each fixture ran once. Comparing
+`grep 'result[.]' intel-time.log` with the same command on
+`timing-mac-results.HKj0Ay/measure.log` showed matching checksums and sizes
+for all six objects and three maps. These timings cover the prototype only.
+
+The new [standalone tool](../tools/lift/README.md) accepts just two register
+instruction forms. Blink handles every guest memory operation. On Linux
+x64, running the static fixture with `prefix` and `access` natively gave
+`faults=1 word=1 result=42` for each. Its SHA-256 was
+`60e39e0ebe36c2e4f814a0162ca270e3198ffc60811af78bcfc296e86ae262b5`.
+The map requests the instructions at 0x401a3b and 0x401a46.
+
+On the Intel Mac the translator test in `test/lift-tool.test.cjs` passed.
+It refused an unsupported target, invalid maps, a truncated guest, an
+overlapping load segment and a guest load instruction. Running
+`lift-tool guest map TARGET repeat.so` for each target and comparing with
+`cmp library.so repeat.so` found no differences. For both libraries,
+`llvm-readelf -r` listed three relative relocations and
+`llvm-readelf --dyn-syms` showed only the null symbol and the 160-byte
+lift_lib descriptor. The library checksums were `1869519917 2480` for
+Linux x64 and `2922719589 2608` for NetBSD arm64.
+
+On Linux x64 the generated block test passed under `-m` and `-m -j`.
+The trace required prefix → access and resume → return when starting
+at the prefix, and only resume → return when starting at the load.
+Both paths matched native output. A changed guest with the same build ID,
+a different map identity and a different translator identity each ran
+plainly with no translated calls. See the tool README for the commands.
+
+The Linux x64 run with `BLINK_BUILT=/tmp/tr1` and the linux-x64
+`LIFT_BUNDLE` used `node --test test/lift-tool.test.cjs test/blink-lift.test.cjs test/baude-unpack.test.cjs test/blink-build.test.cjs`.
+It passed 149 tests with zero failures and eight skips. The skips covered
+translation on the build host (run separately), the core limit, a BSD-only
+test and five cases requiring alternate Blink builds. The saved log is
+`baude-arm64-drop/lift2a-1230/plan2a.tests` (cksum `3758890005 14491`).
+
+On NetBSD 11 arm64, the relay applied 66/66 patches from `6be782c6`
+in 10 seconds and verified the same guest SHA-256 as on Linux x64.
+With the NetBSD bundle generated on the Intel Mac,
+`node --test --test-reporter=tap --test-name-pattern='generated blocks run' test/lift-tool.test.cjs`
+reported one pass, zero failures, zero skips in 188 ms. The relay removed
+its scratch. The manifest in `lift2a-1230/results-netbsd-arm64.n3LwMk`
+matched, including `report.txt` (cksum `1937890912 2037`).
+
+This checks execution of the library on arm64. Translation inside the VM,
+incremental reuse, ordering for generated memory accesses and the translated
+Claude Code gates remain outstanding. Keep PIE and the release block.
+
+## Plan 2b register template reuse on December 30, 2026
+
+On the Intel Mac, the translator case of `node --test test/lift-tool.test.cjs`
+passed for Linux x64 and NetBSD arm64 output. See the tool README for
+the build and export commands. The guest SHA-256 from `shasum -a 256 guest`
+was `e67297546c8a580b8357c7201f512c246f2c9c4e246ff53d221785370ab00e70`.
+The second guest changed the MOV immediate from 7 to 1007 and the LEA
+displacement from 35 to −128. Both cached objects were reused. The test
+compared each warm library byte for byte with a fresh build.
+
+For each target, I ran five pairs using a fresh private cache per pair.
+
+```sh
+/usr/bin/time -p lift-tool guest map "$target" cold.so --cache "$cache"
+/usr/bin/time -p lift-tool rebound rebound.map "$target" warm.so --cache "$cache"
+cmp warm.so rebound.so
+```
+
+| Output | Median cold seconds | Median warm seconds | Objects reused on each warm build |
+| --- | ---: | ---: | ---: |
+| Linux x64 | 0.23 | 0.08 | 2/2 |
+| NetBSD arm64 | 0.24 | 0.08 | 2/2 |
+
+All ten comparisons matched. Logs are under `baude-arm64-drop/lift2b-1230`
+in `linux-x64.log` and `netbsd-arm64.log`. These measurements include
+process startup and linking. Reuse across real Bun versions remains unmeasured
+with this tool.
+
+On Linux x64, the generated execution case of `node --test test/lift-tool.test.cjs`
+with `BLINK_BUILT=/tmp/tr1` and the linux-x64 bundle reproduced native results
+42 and 879 under both `-m` and `-m -j`. The `bindings` guest case returned
+`pair=ffffff800000007e`. Both modes traced four completed entries for two
+MOVs and two LEAs at different PCs with different constants. The host-side
+test also required a changed slot to fail verification.
+
+Before coalescing adjacent ranges, the Linux x64 run of
+`node --test test/lift-tool.test.cjs test/blink-lift.test.cjs test/baude-unpack.test.cjs test/blink-build.test.cjs`
+with the same Blink and the updated fixture passed 149 tests, failed zero
+and skipped eight in 136 seconds. The log is `lift2b-1230/plan2b.tests`
+(cksum `3647308730 14473`). After coalescing, the translator case checked
+two exact ranges for the four entries and the Linux execution case again
+passed in both modes.
+
+The budget cases in `node --test test/lift-tool.test.cjs` passed for both
+targets on the Intel Mac. A 1 MiB request stopped at startup. A warm-cache
+run with its measured translator peak rounded up to MiB plus 32 MiB
+stopped at the link check and preserved the previous complete snapshot.
+The default is a provisional 2048 MiB working budget. It cannot prevent a
+transient peak during one operation. On this Mac a Python child set
+`resource.setrlimit(resource.RLIMIT_AS, (512 << 20, hard))` and
+`mmap.mmap(-1, 1 << 30)` still succeeded.
+
+For a separate interruption test, `python3 interrupt15.py` in the Intel
+Mac scratch directory ran the translator in a child with RLIMIT_FSIZE
+set to 256 bytes and core dumps disabled. SIGXFSZ stopped the child
+during its first cache write. Only a temporary 256-byte record remained.
+The next run reported `hits=0 built=2 pending=0`, 45,220 KiB translator
+peak and 21,848 KiB linker peak. Its library matched a clean build.
+
+### Plan 2c register coverage, 2026-12-30
+
+On pet Linux x64, `sh test/fixtures/lift/build.sh /tmp/fx68` built the
+three static guests. In that directory, running baseline.sh from the
+same source directory with BLINK=/tmp/tr68b/blink (68 patches) matched
+native stdout for hard (12 lines) and vec (94 lines) under both `-m`
+and `-m -j`. All 38 litmus cases ran without forbidden outcomes in
+each mode. Before the register extension, `lift-tool hard hard.map
+linux-x64 red.so` refused the first entry with "unsupported register
+instruction".
+
+`node test/fixtures/lift/maps.cjs` on the guest files with nm -S and
+objdump -dw output selected the following distinct PCs inside L_* functions.
+The additional argument fx68/run1/seen read recordings made with
+BLINK_LIFT_SEEN and `blink -m -j` (litmus argument 100). Supplying a
+library during recording logged "lift: not used: recording instructions"
+for vec. The recording counts describe plain execution only.
+
+| guest | functions | static PCs | reached | unreached | mapped | mapped and reached | reached outside map |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| hard | 19 | 545 | 530 | 15 | 85 | 82 | 448 |
+| vec | 94 | 607 | 607 | 0 | 1 | 1 | 606 |
+| litmus | 38 | 3045 | 3017 | 28 | 232 | 232 | 2785 |
+
+The Intel Mac ran `lift-tool GUEST MAP TARGET OUTPUT --cache DIR` in
+hard, vec, litmus order with one initially empty cache. The manifest
+digest began 8f507347360698df. Times include linking.
+
+| target | hard ms | vec ms | litmus ms | objects built per guest | hits per guest |
+|---|---:|---:|---:|---|---|
+| linux-x64 | 2819 | 393 | 7059 | 38, 1, 24 | 47, 0, 208 |
+| netbsd-arm64 | 3101 | 400 | 6782 | 38, 1, 24 | 47, 0, 208 |
+
+On Linux x64, `BLINK=/tmp/tr68b/blink node /tmp/trial2/test/fixtures/lift/generated.cjs`
+passed all three guests in both page-table modes. Separate shortened
+BLINK_LIFT_TRACE runs showed completed translations at 10 distinct
+PCs for hard a, 1 for vec (PMULLD at 4018a9), and 6 for litmus 0 mp.
+The plain recordings reached memory XADD at 402ff8 in hard and 40438b
+and 4043d3 in litmus. All three remained outside the maps. The hard
+output included "xadd ok" and "0 broken". Generated memory ordering
+and production performance remain unverified.
+
+With BLINK_BUILT=/tmp/tr68b and LIFT_BUNDLE=/tmp/out18/linux-x64,
+`node --test test/lift-tool.test.cjs test/blink-lift.test.cjs test/baude-unpack.test.cjs test/blink-build.test.cjs`
+passed 151, failed zero and skipped eight in 138 seconds (plan2c.tests
+cksum 2022756823 14681). The register test checked eight completed entries
+in order for each mode. The host-side translator test passed separately
+for both targets with the same guest and checked cache separation and reuse.
+
+For the next vec map, `node test/fixtures/lift/maps.cjs fx68/run1/seen`
+found nine mapped and reached PCs, including all eight packed integer
+min/max encodings 0F 38 38 through 0F 38 3F. Before adding those forms,
+`lift-tool vec vec.map linux-x64 before-minmax.so` reported "unsupported
+register instruction". The same translation with a fresh cache shared
+with hard built nine objects in 651 ms on the Intel Mac for linux-x64
+and 702 ms for netbsd-arm64 (manifest prefix e07c2b56378efb0c).
+On pet the generated.cjs run matched all 94 native vec lines under both
+page-table modes and traced all nine mapped PCs in the interpreter run.
+The min/max samples use XMM9 as source and XMM1 as destination.
+
+The Intel Mac's `cmake --build p2 -j2 --target lift-audit-test` and
+`p2/lift-audit-test` first exposed an accepted constant in place of
+a source load, then an accepted immediate read before the attention
+check. After the fixes, two valid cases passed and seven invalid cases
+were refused for the expected reasons. The translator and Linux execution
+cases of `node --test test/lift-tool.test.cjs` passed separately.
+A Python byte comparison of all three libraries on both targets replaced
+the one occurrence of each build's SHA-256 manifest digest with the same
+32 bytes. All six pairs were identical for e07c2b56378efb0c and
+6fd4905a50e2432e. This checks the effect of the audit changes on output.
+
+### Plan 2d function translation, 2026-12-30
+
+The first `node --test test/lift-tool.test.cjs` with a functions-v1 map
+failed with "expected a positive decimal integer" on the previous tool.
+After adding function support, the test's 33 consecutive register moves
+and truncated tail produced two entries, 33 instructions and one undecoded
+tail. A 64 MiB test failed at compile admission after decoding. With the
+new decoder budget check it stopped before decoding. Both targets passed
+that test, the moved-function bindings, cache and restart checks, and
+verification with the requested checkpoint count. The first snapshot
+held both register stretches around the memory access. Its trace on Linux
+x64 matched the complete library for that function.
+
+On the Intel Mac, `lift-tool GUEST GUEST.functions TARGET OUTPUT --cache DIR`
+with manifest prefix 631d4c6278f8d381 produced the following results.
+Each target used hard, vec and litmus in that order. Each warm run
+reported zero builds. The corresponding `--verify` and `cmp` checks
+exited zero for all six libraries.
+
+| guest | eligible / listed functions | entries / instructions translated | Linux x64 cold / warm ms | NetBSD arm64 cold / warm ms |
+|---|---:|---:|---:|---:|
+| hard | 18 / 19 | 80 / 92 | 1434 / 1021 | 1125 / 954 |
+| vec | 9 / 94 | 9 / 9 | 841 / 632 | 791 / 688 |
+| litmus | 38 / 38 | 221 / 246 | 1976 / 1697 | 2074 / 1585 |
+
+On pet with BLINK=/tmp/tr68b/blink, `node /tmp/trial2/test/fixtures/lift/generated.cjs`
+passed all three function maps with both `-m` and `-m -j`.
+The short traces reached 10, 9 and 5 distinct entries respectively.
+In both cases Blink disables its JIT when accepting a library (patch
+0060, LiftLoad). Only ordinary Blink without a library uses its JIT
+for the default run.
+
+With BLINK_BUILT=/tmp/tr68b and LIFT_BUNDLE=/tmp/out30/linux-x64,
+`node test/fixtures/lift/handoff.cjs` ran the same eight register
+operations 100,000 times per invocation. The preceding trace test
+confirmed eight entries with registers.so and one with group.so.
+Medians in milliseconds over 15 rotating samples, including startup,
+were as follows (handoff30.log cksum 2780826957 1162).
+
+| Blink arguments | plain | eight entries | one entry |
+|---|---:|---:|---:|
+| -m | 33.58 | 172.68 | 150.90 |
+| -m -j | 203.03 | 211.43 | 183.40 |
+
+Another fixture was running during the measurement. Grouping reduced
+elapsed time in this sample. Plain Blink with JIT was still much faster.
+This small guest does not predict Claude Code prompt latency.
+
+### Function coverage at 65,537 entries (December 30)
+
+On NetBSD arm64 the earlier Plan 2b generated fixture passed once with
+66 patches. The relay recorded one passing test and no skips in
+results-netbsd-arm64.sihCux/test.tap (cksum 4166366893 294).
+On Linux x64 at 9c4976ba, with BLINK_BUILT=/tmp/tr68b and
+LIFT_BUNDLE=/tmp/out30/linux-x64, `node --test test/lift-tool.test.cjs
+test/blink-lift.test.cjs test/baude-unpack.test.cjs test/blink-build.test.cjs`
+gave 151 passes, no failures and eight skips (plan2d.tests, 438284184 14685).
+
+With the scale.S guest, `node test/fixtures/lift/scale.cjs` first hit
+`too many invalidation ranges` at 65,537 entries. Covering whole
+functions reduced the 257 contiguous functions to one range. The Intel
+Mac translator reported 255 hits and two builds in 2,478 ms cold and
+257 hits in 2,132 ms warm. Peak translator / linker KiB were
+176640 / 92384 cold and 167292 / 91996 warm. Both libraries had the
+same SHA-256 and size (11,152,248 bytes). The guest repeats two
+templates, so these times say little about compiling unique functions.
+
+On pet, `BLINK=/tmp/tr68b/blink node /tmp/trial2/test/fixtures/lift/scale-run.cjs`
+checked 65,537 entry and return PCs in order in each mode. Five separate
+untraced runs gave median elapsed times of 20.62 ms with `-m` and
+21.50 ms with `-m -j`. These include process startup, library admission
+and execution. Isolated admission cost remains unmeasured.
+
+For d27840ca the same Linux test command with /tmp/out34/linux-x64
+gave 151 passes, no failures and eight skips (plan2e.tests, 1785074180 14681).
+
+### RIP-relative address slots (December 30)
+
+The two-function fixture first reported `eligible=0 skipped=2`. After
+adding RIP-relative LEA, the generation half of `node --test test/lift-tool.test.cjs`
+on the Intel Mac passed for linux-x64 and netbsd-arm64. Two locations
+used one compiled object. On pet with BLINK_BUILT=/tmp/tr68b and
+LIFT_BUNDLE=/tmp/out38/linux-x64 the execution half passed against
+native Linux in both page-table modes. The test checks both displacement
+extremes, the extended destination and the two traced entries. The
+verifier refused wrong slot data, width and an extra slot.
+NetBSD execution of this change remains UNVERIFIED.
+
+### Static function sample (December 30)
+
+On the Intel Mac, the SHA-256 of linux-x64-musl 2.1.353 matched its
+release manifest. The step 6 study's `python3 -I mkfuncs.py guest /dev/null all`
+reported format 6 and 322,955 AOT functions. Select zero-based rows
+floor(i × 322955 / 50000) for i from 0 through 49999 among AOT rows,
+plus the largest, then sort by PC. The resulting 50,001 functions
+spanned 23,957,902 bytes. This is a size sample with no execution counts.
+
+At b55b9020, `lift-tool guest sample.map linux-x64 pieces --cache objects
+--batch 5 --max-new 5 --memory-mib 1536` stopped at PC 328389564, the
+769,190-byte function. After whole-function fallback the same command
+in fresh directories reported 44,304 eligible functions, 5,697 skipped
+including one oversized, 369,975 entries, 486,683 eligible instructions
+and 5,975 undecoded tails. One worker built five objects in 21,647 ms
+including decoding. Peak KiB were 390784 for the translator and 22148
+for the linker. The separate `--verify-prefix 5` check passed. The other
+44,299 functions were pending. No upstream code ran in this measurement.
+
+With the scale guest, `node test/fixtures/lift/limits.cjs` retained
+8,388,608 eligible instructions, skipped one oversized function and
+published one unit. The next case with one more eligible instruction
+stopped before publication. Linux x64 execution tests and both targets'
+generation tests passed with `node --test test/lift-tool.test.cjs`.
+
+### First packaged ABI 2 workloads (December 30, Linux x64)
+
+On pet, `BLINK_BUILT=/tmp/tr68b` and the online baudeFile helper
+produced 2.1.353. Each invocation used a fresh home, page tables and
+no login. With BLINK_LIFT_SEEN, `baude --version` returned 0 and
+`baude -p hello` returned 1 with “Not logged in”. The LSN1 bitmap bounds
+and GNU build ID matched the original executable. The step 6 study's
+`relfn rt guest` ranges covered all 258,942 and 832,912 distinct PCs
+respectively. The AOT list alone covered neither workload. Its last
+regular expression range extended 1,154,496 bytes beyond the executable
+segment. Neither map used that range. A production map maker must
+validate executable bounds independently.
+
+On the Intel Mac, select ranges containing recorded PCs and weight by
+distinct PCs reached. Run `lift-tool guest MAP linux-x64 DIR --cache
+objects --batch 64 --memory-mib 1536` then `--verify` on the last file.
+The version run resumed after 16 initial builds. The prompt run used
+the same cache. Both verified, one worker, translator 899929e0.
+
+| Workload | Eligible / listed | Oversized | Undecoded tails | Hits / built | Elapsed ms | Peak translator / linker KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Version | 2869 / 2952 | 2 | 2 | 26 / 2843 | 47098 | 448444 / 69768 |
+| Logged-out prompt | 8362 / 8497 | 2 | 8 | 2883 / 5479 | 117658 | 580500 / 163040 |
+
+The prompt build logged a Remill VMOVQ decoder diagnostic about
+amd64_avx. The translator leaves undecoded tails in Blink.
+
+With 68 patches the version command printed the right result but logged
+`guest identity mismatch`. The unpacker changes PT_INTERP. Patch 0069
+checks that precise edit against the original payload before hashing.
+`BLINK_BUILT=/tmp/tr69 node --test --test-name-pattern=packaged
+test/blink-lift.test.cjs` passed both layouts, including cached runs,
+alternate loader paths and changes outside the edit.
+
+With 69 patches both commands logged library acceptance and returned
+the expected statuses and output. The private test harness hashed the
+guest portion of the baude payload, map and translator manifest separately.
+It checked the library digest before each comparison. One fresh unpack
+per mode gave these wall times, including startup.
+
+| Workload | Plain page tables | ABI 2 page tables |
+|---|---:|---:|
+| Version | 2.107 s | 3.859 s |
+| Logged-out prompt | 12.891 s | 52.114 s |
+
+The broader test suite overlapped the end of the prompt run. No trace
+was enabled. Library acceptance alone cannot establish execution counts.
+The library disables Blink's JIT and leaves all guest memory operations
+to Blink. The interactive prompt target and translated release remain open.
+
+At 1e59b201, `BLINK_BUILT=/tmp/tr69 LIFT_BUNDLE=/tmp/out41/linux-x64
+node --test test/lift-tool.test.cjs test/blink-lift.test.cjs
+test/baude-unpack.test.cjs test/blink-build.test.cjs` gave 153 passes,
+zero failures and eight skips (plan2h.tests, cksum 3837026786 14864).
+
+### Keeping Blink's JIT in an experimental build
+
+On pet the private mixed1 build kept JIT available only for ABI 2
+register libraries on request. It treated flags as live during JIT path
+construction with a library. It retained the existing path completion
+before translated entry and continued to honor `-j`. The build was
+temporary. The shipped behavior is unchanged.
+
+With BLINK_LIFT_MIXED=1, BLINK_BUILT=/tmp/mixed1 and
+LIFT_BUNDLE=/tmp/out41/linux-x64, `node --test test/lift-tool.test.cjs
+test/blink-lift.test.cjs` reported 55 passes, no failures and one skip.
+With the group library, tracing on and its three expected digests,
+`blink -m -Z ./guest registers-bench` logged 100,000 translations,
+1,080 paths and sum 429496773700000. `node test/fixtures/lift/handoff.cjs`
+reported the following 15-sample medians in ms.
+
+| Mode | Plain | Eight entries | One entry |
+|---|---:|---:|---:|
+| -m | 40.75 | 83.90 | 58.52 |
+| -m -j | 193.50 | 203.40 | 178.86 |
+
+After the suite finished, one comparison per command with fresh homes
+and the same private libraries returned the expected output and status.
+Each library run logged acceptance with no retirement message.
+
+| Command | Plain | With JIT and library | With library alone |
+|---|---:|---:|---:|
+| baude --version | 2.228 s | 3.456 s | 4.171 s |
+| baude -p hello (logged out) | 12.615 s | 18.638 s | 44.367 s |
+
+Keeping the JIT helped in this sample. Neither variant beat plain
+Blink. The three-second interactive prompt goal remains unverified.
+
+### Combining recordings
+
+On the Intel Mac, `node tools/lift/map.cjs GUEST SHA256 rt RECORDING...`
+with each of the two 2.1.353 LSN1 files matched the separate study maps
+byte for byte (`cmp` exit 0). Both orders of the two inputs produced
+the same 197,672 bytes. The 8,524 numeric rows covered 834,882 distinct
+instruction addresses. `node --test test/lift-map.test.cjs` passed five
+tests including the zero-memory-size segment regression.
+
+### Generating candidates from the pinned guest
+
+On the Intel Mac, `node tools/lift/candidates.cjs GUEST SHA256 LIFT_RUNTIME`
+produced 430,966 ranges for 2.1.353. A row comparison with the step 6
+`relfn rt` and `mkfuncs.py` output found identical kinds and starts.
+The scanner kept operand bytes ending in 0xcc in 72 runtime ranges.
+The last regexp stopped at the executable segment boundary after 3,728
+bytes. The study had included another 1,154,496 bytes beyond that boundary.
+
+Running map.cjs again and comparing the three numeric columns showed
+the same starts and weights. One end in the version map and five in
+the logged-out prompt map increased by one byte each. Both orders still
+produced identical combined maps with 8,524 rows and 834,882 reached PCs.
+`LIFT_RUNTIME=build/lift/lift-runtime node --test test/lift-map.test.cjs`
+with the helper from the private build passed all seven tests.
+
+### Additional page-table targets
+
+On the Intel Mac, `LIFT_TOOL=... LIFT_GUEST=... LIFT_NM=... LIFT_EXPORT=... node --test test/lift-tool.test.cjs`
+first failed with unsupported target for linux-arm64. After adding the
+two triples the generator test passed in 54 seconds for linux-arm64,
+netbsd-x64, linux-x64 and netbsd-arm64, including wrong-machine refusal
+and warm-cache comparisons. On Linux x64, `BLINK_BUILT=/tmp/tr69 LIFT_BUNDLE=... node --test test/lift-tool.test.cjs`
+passed the execution test with both x64 bundles. Each invocation skipped
+the other role. Native NetBSD x64 and both arm64 runs of these bundles
+remain UNVERIFIED. No default memory choice changed.
+
+The first 2j Linux x64 run of `BLINK=/tmp/tr69/blink node "$FIX/generated.cjs"`
+failed on the litmus trace at 401cc6. The disassembly showed a RIP-relative
+LEA ending at 401ccd and the Blink log recorded that same pair. The
+fixture's expected list predated RIP-relative LEA support. Regenerating
+with `node "$FIX/maps.cjs"` included three such instructions in hard and
+237 in litmus. All three function input maps compared identical with
+`cmp`. With the same libraries, all three guests passed in both modes.
+Short traces completed 9/9 vec, 10/373 litmus and 10/82 hard entries.
+
+### Local startup map
+
+On pet Linux x64, `node tools/lift/record.cjs /tmp/tr69 GUEST SHA256 2.1.353 CANDIDATES`
+with the pinned manifest digest and Intel Mac candidates returned 0.
+The first run produced 8,518 functions covering 834,216 distinct PCs.
+After requiring a populated main-process bitmap per workload the next
+run produced 8,522 functions covering 834,164 distinct PCs (197,628
+bytes). These were fresh recordings. The earlier 8,524 functions came
+from replaying two saved recordings. Both private run directories
+contained only the supplied inputs and output after return and were
+then removed. The map tests passed 8/8 with LIFT_RUNTIME set.
+
+### MOV immediate slots
+
+The Intel Mac generator test in `node --test test/lift-tool.test.cjs`
+initially reported no eligible register operations for the new two-row
+map. With translator 1b884493 all four targets passed. Changing only
+the destination rebuilt one function, while changing the two values
+reused both and produced bytes identical to a fresh translation.
+The Linux x64 execution test matched the native XOR result in both
+modes. `lift-audit-test` accepted the two valid cases and refused seven
+mutations. With the same translator, `node "$FIX/maps.cjs"` and the
+translator both counted 109, 9 and 489 eligible instructions for hard,
+vec and litmus. `BLINK=/tmp/tr69/blink node "$FIX/generated.cjs"` on
+pet passed all three in both modes. Short traces completed 10/86,
+9/9 and 10/374 entries respectively. ARM execution remains UNVERIFIED.
+
+### Comparing two releases locally
+
+On the Intel Mac, `node tools/lift/candidates.cjs` yielded 430,966 and
+434,521 ranges for the manifest-checked 2.1.353 and 2.1.354 guests.
+For a static sample take the first 10,000 old ranges and the first new
+range with unit weights. `/usr/bin/time -l node tools/lift/carry.cjs`
+with those inputs produced 9,816 rows in 9.25 s, maximum resident set
+size 1,006,211,072 bytes. This sample says nothing about hot-set reuse.
+`lift-tool GUEST MAP linux-x64 DIR --cache CACHE --batch 8 --max-new 8`
+reported 9,812 eligible functions, four skipped, 37 undecoded tails,
+eight built and 9,804 pending. Remill logged AVX decoder diagnostics.
+The private checkpoint and inputs were removed. With LIFT_RUNTIME set,
+`node --test test/lift-map.test.cjs` passed 10/10, including the full
+65,536-row limit.
+
+### Linux translator host
+
+On pet Linux x64, Shipyard's `fetch_product_tar.sh` printed OK for
+Remill 6.0.1-mavericks.8, llvm22 22.1.8-mavericks.5 and libcxx22
+22.1.8-mavericks.52. Using the Linux commands in tools/lift/README.md
+with `liftabi.h` from the 69-patch build, `file build/lift-tool` showed
+an ELF 64-bit LSB PIE x86-64 executable. `ldd build/lift-tool` resolved
+libLLVM.so.22.1, libc++.so.1 and libc++abi.so.1 under that temporary
+prefix. `readelf -d build/lift-tool` showed absolute RUNPATH entries.
+This build requires its original toolchain paths.
+
+With LIFT_RUNTIME, LIFT_TOOL, LIFT_NM, LIFT_GUEST and LIFT_EXPORT set,
+`node --test test/lift-tool.test.cjs test/lift-map.test.cjs` passed
+11 tests, skipped target execution and failed none in 37.4 s. Running
+`node --test test/lift-tool.test.cjs` with BLINK_BUILT and LIFT_BUNDLE
+set to the Linux x64 output passed the generated execution test and
+skipped generation. The updated `node --test test/lift-map.test.cjs`
+with LIFT_RUNTIME passed 11/11 on both Linux and the Intel Mac.
+
+### Linux startup map and budget recovery
+
+On pet Linux x64, `node tools/lift/candidates.cjs` from the Linux
+build produced 430,966 ranges for 2.1.353. `node tools/lift/record.cjs`
+produced 8,821 functions covering 862,747 PCs (204,558 bytes).
+`lift-tool guest reached.map linux-x64 ready --cache objects --batch 64 --memory-mib 1536`
+reported 8,679 eligible functions, 142 skipped, two oversized and three
+undecoded tails, with a VMOVQ decoder diagnostic. After 148.713 s it
+stopped at the final table budget check (1,573,907 KiB estimated against
+1,572,864 allowed). The last snapshot contained 8,192 functions.
+
+`--verify-prefix 8192` succeeded. Repeating without the memory override
+used the default 2,048 MiB limit and printed `hits=8679 built=0 pending=0`
+in 27.059 s. The last snapshot passed `--verify`. These measurements
+include concurrent checks against the earlier 64-function snapshot.
+
+With the same Linux build, `node tools/lift/check.cjs BLINK_BUILT GUEST SHA256 2.1.353 MAP MANIFEST LIBRARY`
+refused a modified map with “version translated selection mismatch”.
+With the correct map and the 8,679-function snapshot, both comparisons
+passed, including identical stdout and stderr and exactly one library
+selection per translated invocation.
+
+| Command | Plain table | Library with table |
+|---|---:|---:|
+| --version | 1.880 s | 4.852 s |
+| -p hello, logged out | 12.577 s | 49.342 s |
+
+This is one pair per command. Library selection does not measure entry
+coverage. The translated release remains blocked.
+
+### Private Linux map producer
+
+On pet Linux x64, `node tools/lift/prepare.cjs blink-built build sample/guest SHA256 2.1.353 >sample/numeric.map`
+exited 0 after recording, translating, verifying and comparing startup.
+The translator reported 8,820 functions, 8,677 eligible, 143 skipped,
+three undecoded tails, two oversized and a VMOVQ diagnostic. It built
+8,677 with zero pending in 135.582 s. `wc -lc sample/numeric.map`
+reported 8,822 lines and 204,529 bytes. Only the guest and map remained
+in sample. Both were removed and `rmdir sample` succeeded.
+
+### Checkout export
+
+On the Intel Mac, `node scripts/stage0.mjs lift --for linux-amd64` with
+the generated guest fixture and functions.map (weight 1 added to rows
+without counts) exported an ELF x86-64 library. Using the same work
+directory and a second output printed `hits=4 built=0 pending=0`.
+`cmp` exited 0. The focused CLI, main and local tests passed 34/34.
+The bundle test failed on OS X 10.9 during esbuild installation with
+`dyld: Symbol not found: _clock_gettime`. Running
+`node --test test/{build-clode-main,cli-surface,clode-main,lift-local}.test.cjs`
+in the Linux x64 build container passed 38/38.
+
+### Local selection
+
+With the same fixture, calling `finish`, `choose` and then `finish` with
+a builder that throws if called returned a matching selection and the
+same bytes as the export. The test used a synthetic version label.
+On Linux x64, `node --test test/{build-clode-main,cli-surface,clode-main,lift-local,lift-switch,clode-launcher,clode-launch}.test.cjs`
+passed 143 with one skip. The four-version test checks retention of the
+working and pending versions, explicit latest and disabled operation.
+Copying a receipt directory to another target's key failed selection.
+
+### Background preparation
+
+On the Intel Mac, calling `schedule` twice with one Linux amd64 fixture
+and a fresh workspace returned true then false. The worker log showed
+`big-job: starting clode: translate 2.1.353` and `pending=0`. After
+`choose` returned the completed copy, its bytes matched the foreground
+export. A third request returned false. The same seven Linux test files
+passed 144 with one skip, including a simulated pre-start scheduler exit
+75 followed by a successful requeue.
+
+### Private map delivery
+
+On the Intel Mac, `mirror` followed by two `schedule` calls with a fresh
+local stage and file URL produced one job. The copy returned by `choose`
+matched the foreground export byte for byte. HTTPS tests used injected
+responses. Live HTTPS delivery is UNVERIFIED. On Linux x64,
+`node --test test/{build-clode-main,cli-surface,clode-main,lift-local,lift-switch,lift-deliver,lift-stage,lift-prepare,clode-launcher,clode-launch}.test.cjs`
+passed 148 with one skip. This includes a duplicate request during the
+handoff from fetching a map to compiling it.
+
+### Checkout update guard
+
+The same ten Linux test files passed 151 with one skip after adding
+the update checks. Offline fixtures covered absent maps, changed
+digests, disabled translation, a manual latest request and repair of a
+sole input. Before the repair fix, `node --test --test-name-pattern='checkout baude' test/clode-launcher.test.cjs`
+reported “map unavailable” on the repair case. Afterward it passed 3/3.
+
+### Packaged checkout and first batch
+
+On pet Linux x64 with BLINK_BUILT and LIFT_CHECKOUT_BUILD set,
+`node --test test/lift-checkout.test.cjs` passed using a locally built
+musl fixture with a synthetic version and AOT marker. The first pass
+reported `hits=0 built=64 pending=2` and passed `--verify-prefix 64`.
+The second reported `hits=64 built=2 pending=0`. Both checkout launches
+printed 42 and logged the expected translated PC pair. Plain and
+disabled runs logged no translated PC. With an equal-size replacement
+the previous launcher printed 42 instead of 43. The checkout now
+compares the combined loader and guest SHA-256 before reuse and printed
+43 without a translated PC. This extra read also applies to an opted-in
+workspace with translation disabled.
+
+With the warm-cache limit test, `node --test test/lift-tool.test.cjs`
+first failed with “invalid translation options”. After adding the limit
+the generator passed on the Intel Mac and Linux x64 for four targets.
+The separate Linux x64 execution case passed on the Mac-generated bundle.
+
+The Linux x64 container suite at 08cc927f passed with 4,495 passing,
+zero failing and 1,164 skipped (`npm test`). The forced Windows pass
+covered 572 tests in 54 files.
+
+### Private Linux x64 install
+
+On pet, `cmake --install relocation --prefix "$PWD/install2"` followed
+by `du -sh install2` gave 276M. `tar czf install2.tgz install2` and
+`wc -c install2.tgz` gave 89,254,607 bytes. In a container without the
+build prefix, `sh test/fixtures/lift/relocated.sh "$D" /tmp/out49/linux-x64`
+resolved LLVM and both C++ libraries under the new directory, printed
+`rt 1 1`, translated four eligible functions and verified the library.
+`node --test test/lift-checkout.test.cjs` with this install and a
+69-patch Blink passed 1/1. Removing or replacing each of ld.lld,
+translator.manifest and amd64.bc separately made lift-tool refuse
+translation. No output file appeared in any of those six cases.
+
+With LIFT_RUNTIME, LIFT_NM, LIFT_TOOL and LIFT_GUEST set on pet,
+`node --test test/lift-tool.test.cjs test/lift-map.test.cjs` first
+failed the 64 MiB admission case at startup, requiring 156,464 KiB.
+After streaming the linker hash in 64 KiB chunks it reached the expected
+decode refusal. The two files passed 12, failed zero and skipped the
+execution-only case. The Mac generator and separate Linux x64 execution
+of its output both passed with `node --test test/lift-tool.test.cjs`.
+
+### Private channel watcher
+
+On the Intel Mac, `node --test test/lift-{stage,deliver,prepare}.test.cjs`
+passed seven checks including a missing manifest between two synthetic
+releases, scheduler refusal, recovery and shutdown. With a file-based
+channel and a staged synthetic 1.0.1 map, `node tools/lift/watch.cjs
+"$BIG_JOB" "$BLINK_BUILT" "$BUILD" "$STAGE" "$MIRROR" latest` ran
+one job. The mirror held the map and checksum, cmp returned zero and
+the watcher exited zero after TERM. No service was left running.
+
+With a synthetic installed guest, a file-based release manifest and
+an injected producer, the new local map test first failed to schedule.
+After wiring the worker, `node --test test/{lift-deliver,lift-stage,lift-prepare,lift-switch,cli-surface,env-verdicts}.test.cjs`
+passed 29/29. Cases included a changed guest, bad checksum, malformed
+map and explicit mirror precedence. A complete background recording of
+a real installed guest through this option remains UNVERIFIED.
+
+### Automatic checkout upgrade
+
+On pet with BLINK_BUILT and LIFT_CHECKOUT_BUILD set to the 69-patch
+Blink and relocated install, `node --test test/lift-checkout.test.cjs`
+passed 1/1. The original synthetic replacement lacked executable mode,
+so validVersions ignored it and no job log appeared. With both fixtures
+executable, the first launch selected the completed 2.1.353 and printed
+42. A detached worker fetched the 2.1.354 map from a private file mirror
+and logged pending=0. The next launch printed 43. Both launches traced
+the expected translated PC pair. The second left the job log unchanged
+and no pending marker. The fixtures used synthetic version numbers.
+
+### Receiving a private export
+
+With the relocated Linux x64 install as LIFT_CHECKOUT_BUILD,
+`node --test test/lift-checkout.test.cjs` passed in the test container.
+The checkout lift command exported the 2.1.354 fixture for linux-amd64.
+A second workspace with only the matching translator.manifest in its
+build directory first ran without translation. After
+`node tools/lift/accept.cjs VERSION GUEST LIBRARY TRANSFER_SHA256`
+and removal of the transfer file, it returned 43 with the expected
+translated PC pair. This used two directories on one host. Transfer
+between different machines remains UNVERIFIED.
+
+### Translated soak selection checks
+
+The Linux container `npm test` at 001be924 reported 4,498 passes,
+one failure and 1,164 skips. The guard population test counted
+lift-stage.test.cjs, which reads only synthetic fixture results.
+Recording that exclusion left the baseline unchanged. At e9f04d11
+the suite passed 4,500 tests with zero failures and 1,164 skips.
+The separate forced Windows prefilter passed 577 tests across 54 files.
+
+On pet, with LIFT_SOAK_LIBRARY and LIFT_SOAK_EXPECTED set,
+`node --test test/baude-soak.online.test.cjs` at e9f04d11 logged
+one page-table choice and two acceptances in the second prompt
+(`grep ' lift: ' runs/0000000002.log`, IDs 701047 and 705087).
+Both named the same library. The log records Machine.tid (blink/log.c)
+and Exec calls LiftLoad for both initial and subsequent images
+(patch 0061). The IDs alone do not establish which child ran.
+
+Replaying the two entries failed the old single-line assertion.
+`node --test test/lift-{map,prepare}.test.cjs` passed 12 with one skip
+after checking every selection for the exact path and a distinct ID.
+A missing selection, retirement, refusal, wrong path, duplicate ID
+or refusal joined to another log entry still fails.
+
+### Private builder on Linux x64
+
+In the Linux test container, `sh scripts/bootstrap-engine.sh` resolved
+v0.20260831.1. Its shim lacked the UID needed by the private workspace
+check. After `sh build.sh --only engine.compile`, the new engine and
+Node produced identical exports using the same relocated tool. Keep
+the ownership check. The current engine is required for this experiment.
+
+`node scripts/build-clode-main.mjs --private-lift` produced a separate
+bundle. Running its lift command under Node and under
+`tjs run libexec/node-shim/loader.cjs` with separate work directories
+reported one hit, three builds and zero pending in each. With CLODE_TJS
+and CLODE_MAIN_BUNDLE pointing to that engine and bundle,
+`node scripts/stage0.mjs bootstrap --out "$D/clode"` produced a
+30,983,044-byte native builder. Its version and help checks passed.
+`clode lift --for linux-amd64` on the five-function guest with unit
+weights and the Node export both gave SHA-256
+`d38a8b7a6859af32eb32911b5f6e02c4eddc4af16c26a32413a0540457fa82da`.
+Repeating the native command printed `output exists` and exited nonzero.
+`cmp` still passed. This measured explicit export only.
+
+### Private standalone selection
+
+With the Linux builder in LIFT_PRIVATE_CLODE, the relocated build in
+LIFT_CHECKOUT_BUILD and the 69-patch Blink in BLINK_BUILT,
+`node --test test/lift-checkout.test.cjs` initially saw direct memory
+and zero trace entries from the standalone launch. With selection wired
+in, it passed once, then passed again with update checks. The expanded
+test took 28.07 seconds. It required a traced entry for the 64-function
+prefix, the 66-function snapshot and the accepted transfer, and none
+for disabled or mismatched inputs. A local file mirror supplied the
+new version's map. Without it the native update stopped before download.
+The checkout alone started background work in this run.
+
+For the launch boundary, a local script used `spawn('/bin/sh', ...)`
+with detached true, stdin ignored, stdout and stderr open on the same
+log and child.unref(). The child wrote a marker after `sleep 3`.
+Under Node the script returned within the same clock second before
+the marker. Under `tjs run libexec/node-shim/loader.cjs` the marker
+was present at return and elapsed whole seconds were four. Both logs
+contained the expected start and finish messages.
+
+### Library startup on the Intel Mac
+
+On OS X 10.9 `patch -p1 -F0` rejected the first two hunks of patch
+0068 in the pinned archive (cksum 4278388822 3109237). Balancing the
+context let all 69 patches apply with no rejects. `cmp` against the
+old patch applied by git matched, as did the new patch applied by git
+(deps.c cksum 224243317 15978). The resulting C code did not change.
+
+In a scratch build with Mavergreen clang 22, `./configure` with
+CFLAGS=-O2 and `gmake -j2 o//blink/blink` produced Mach-O x86_64 PIE.
+The system compiler had failed on clockid_t. For each of LiftOpen,
+LiftIdentify and LiftLoad the timing build recorded GetMonotonic at
+entry and the elapsed nanoseconds before normal return. `python3 admit.py`
+ran `blink -m` with the generated guest (registers-bench) and scale
+fixture separately, one warmup then 15 runs per library. Each run
+required acceptance, no retirement, three measurements and exit 0.
+Each column gives its own median in ms. The guests differ.
+
+| Library bytes | Entries | Open and validate | Identify guest | Enable | Whole process |
+|---:|---:|---:|---:|---:|---:|
+| 2,512 | 1 | 0.328 | 5.895 | 0.016 | 123.496 |
+| 11,152,248 | 65,537 | 14.621 | 1.480 | 0.011 | 33.386 |
+
+With this Blink and the Linux x64 fixture, `node --test test/lift-tool.test.cjs`
+passed the execution case and skipped generation. `node test/fixtures/lift/handoff.cjs`
+gave medians of 31.38, 160.49 and 134.12 ms with -m for plain Blink,
+eight entries and one entry. With -m -j they were 142.78, 158.54
+and 137.64 ms. Grouping helped here. Ordinary JIT execution was fastest.
+These times exclude map creation and translation.
+
+### Native background preparation
+
+Repeating the detached child measurement with
+`/bin/sh -c '"$@" </dev/null &' clode-lift` and the command passed
+as separate arguments returned before the marker under both runtimes
+(0 and 1 elapsed whole seconds). Both logs contained start and finish.
+An executable missing after the shell starts can still leave a stale
+marker. The recovery procedure is in tools/lift/README.md.
+
+With the Linux x64 standalone builder, `node --test test/lift-checkout.test.cjs`
+initially failed the pending-job assertion. It passed with the separate
+supervisor, and passed again in 27.93 seconds with a scheduler-ready check.
+The test scheduler signaled admission and waited for the parent test to
+allow translation. The launcher returned the old result before that
+permission. The next native launch ran the newly translated fixture.
+`node --test test/lift-switch.test.cjs test/cli-surface.test.cjs`
+passed 16 tests on the Intel Mac. No public bundle changed.
+
+### Movable Linux x64 builder
+
+In the Linux container, `node tools/lift/install-private.cjs` with the
+private executable, relocated CMake prefix and a new directory followed
+by `mv` into a name containing a space yielded 306M (`du -sh`).
+Through a symlink outside that directory, `clode lift --for linux-amd64`
+without --build matched the explicit Node export (`cmp` exit 0).
+With LIFT_ADJACENT=1 and LIFT_PRIVATE_CLODE set to the symlink,
+`node --test test/lift-checkout.test.cjs` passed 1/1 in 25.59 seconds.
+The fixture omitted CLODE_LIFT_BUILD on the native launches and updates
+except for the separate manifest-only receiver.
+
+After review, the same test passed again in 35.25 seconds with explicit
+byte and transfer-digest comparisons for three native exports. It used
+the adjacent directory, an absolute environment setting and an explicit
+flag over a relative environment setting. The relative environment
+setting alone fails. `node --test test/lift-local.test.cjs test/cli-surface.test.cjs`
+passed 18/18 on the Intel Mac.
+
+### Limiting repeated dispatch on the Intel Mac
+
+In a scratch build I kept the JIT for register translations, forced
+condition flags live and limited each thread to four attempts per hash
+bucket. With `node test/fixtures/lift/handoff.cjs` the medians of 15
+samples of 100,000 calls in table mode were 32.132 ms plain, 44.527 ms
+for individual entries and 43.973 ms grouped. With BLINK_LIFT_TRACE=1,
+`blink -m ./guest registers-bench` gave 32 individual or 4 grouped
+events. Adding -j gave 800,000 or 100,000 respectively. All four
+sums were 429496773700000. The generated execution test passed.
+
+I discarded the changes. Even grouped dispatch was about 37% slower
+than plain. The cap explains the small trace counts and can penalize
+unrelated entries sharing a bucket across programs. Keeping all flags
+live also limits JIT optimization. This experiment cannot separate the
+costs or measure how often JIT paths would skip dispatch on their own.
+
+### Local startup map in the installed Linux x64 worker
+
+With LIFT_CHECKOUT_BUILD, BLINK_BUILT and LIFT_PRIVATE_CLODE set,
+`node --test --test-name-pattern='local startup' test/lift-checkout.test.cjs`
+first failed with `unknown command '/quaude/candidates.cjs'`. The installed
+worker now calls the same three functions internally. With a synthetic
+musl guest, a local manifest and an explicit translator directory, the
+worker test passed in 8.53 seconds. It generated one reached range and
+a complete selectable library. The test invokes the private worker
+directly. Memory use with a full upstream guest in this engine remains
+UNVERIFIED.
+
+With `tjs run libexec/node-shim/loader.cjs probe.cjs`, spawnSync of
+`/bin/sh -c 'echo $$'` returned pid 78129 matching stdout. With a
+250 ms timeout, SIGKILL and an 8192-byte maximum, both `exec sleep 2`
+and `head -c 20000 /dev/zero` returned ETIMEDOUT and a null status,
+with 0 and 8192 bytes captured respectively. Both outcomes fail the
+workload check. On the Intel Mac the six lift stage, map, deliver,
+prepare, switch and local test files passed 27 with one skip, including
+a delayed comparison failure before cleanup.
+
+### Translating the newest installed input
+
+On Linux x64, with LIFT_CHECKOUT_BUILD, BLINK_BUILT, LIFT_PRIVATE_CLODE
+and LIFT_ADJACENT=1, `node --test test/lift-checkout.test.cjs` passed
+2/2 (46.37 and 6.52 seconds). In the relocated private builder,
+`clode lift` returned the completed host library for the newer guest
+and the same transfer digest as the explicit export. With
+`--for netbsd-arm64` it produced an AArch64 file and the expected
+target-specific digest. A damaged newest receipt gave status 1 with
+empty stdout and no transfer digest. Execution of this cross-built
+file on NetBSD is UNVERIFIED. The Intel Mac ran the cli-surface,
+lift-switch and lift-local test files with 22 passing.
+
+### Dispatch checks with separated code ranges (0070)
+
+On the Intel Mac, `LIFT_SPLIT_RANGES=1 LIFT_TOOL=... node scale.cjs`
+produced 8,193 ranges for the same 65,537 entries as the one-range
+fixture. Warm translation reused all 8,193 objects and gave identical
+bytes. `BLINK=... node scale-run.cjs` traced every expected PC and
+continuation in both table modes for both layouts. The first five-run
+whole-process median with -m and 8,193 ranges went from 373.76 ms to
+39.63 ms. A later run with the patch took 142.40 ms.
+
+For a separate measurement I timed LiftOpen with GetMonotonic in two
+scratch builds and alternated `blink -m ./scale` eleven times per build.
+The fragmented median went from 564.38 to 143.38 ms. With one range
+the medians were 111.90 and 161.88 ms with wide, overlapping ranges
+(84–205 and 85–211 ms). These are noisy wall times. The algorithm
+checks the ordering once and searches disjoint ranges in logarithmic
+time per occupied entry. It retains a linear scan for unordered,
+empty or overlapping ranges. The test measures library startup only
+in this second comparison. It gives no upstream prompt timing.
+
+On Linux x64, `node --test --test-name-pattern='lift: accept' test/blink-lift.test.cjs`
+passed 31/31 with BLINK_BUILT set to each build. An earlier nested test
+spanned distant sections and both builds logged acceptance then
+`lift: dropped: code changed`. The revised nested fixture spans the
+first three entries and leaves the third covered by the first range alone.
+
+With patch 0070, BLINK_BUILT and LIFT_BUNDLE set, `node --test --test-concurrency=1 test/blink-lift.test.cjs test/lift-tool.test.cjs`
+passed 62 with one generation skip. The generated execution test ran.
+
+### Reusing earlier hints during private delivery
+
+On Linux x64 with BLINK_BUILT and LIFT_CHECKOUT_BUILD set,
+`node --test --test-name-pattern='private delivery validates' test/lift-checkout.test.cjs`
+passed in 7.92 seconds. Two synthetic file releases exercised the
+producer. Only the first visited the cold function. Its weight was
+2 in the first map and 1 in the second. Both translations reported
+two eligible functions and both verified. The private mirror held
+four files, the two numeric maps and their checksums.
+
+On the Intel Mac with LIFT_RUNTIME set, the lift-map, lift-stage,
+lift-deliver and lift-prepare Node tests passed 21/21. They include
+a failed final comparison, conflicting earlier maps, a changed
+manifest and a wrong earlier payload. Temporary prior inputs were
+absent before compilation. Live delivery across upstream releases
+remains UNVERIFIED.
+
+### Relocating the Intel Mac translator
+
+The first CMake configure warned that LIFT_DARWIN_PREFIX was unused
+and the install had no output. On the Intel Mac with LLVM 22.1.8 and
+Remill .8, after the change `cmake --install` created a 314M directory
+(measured by `du -sh`). After moving it to a path containing a space,
+`sh test/fixtures/lift/relocated-mac.sh "$INSTALL" "$BUNDLE"` passed.
+The script ran the translator via a symlink. DYLD_PRINT_LIBRARIES=1
+on verification and on the separate linker --version each showed the
+moved LLVM, libc++ and libc++abi files. The runtime scanner printed
+`rt 1 1`. All four targets verified with four eligible functions and
+five entries. Separate changes to a copy of the manifest, linker and
+semantics each produced the corresponding mismatch and no output.
+Execution on Apple Silicon is UNVERIFIED.
+
+### Dispatch while recording JIT paths
+
+On the Intel Mac two scratch versions kept the JIT for identified
+libraries and preserved all flags as in the previous dispatch trial.
+Both removed the per-thread cap. One allowed dispatch during path
+recording, the other returned to Blink whenever IsMakingPath was true.
+With BLINK_BUILT and LIFT_BUNDLE set, `node test/fixtures/lift/handoff.cjs`
+reported these whole-process medians in ms over 15 alternating rounds.
+
+| dispatch | mode | plain | individual | grouped |
+| --- | --- | ---: | ---: | ---: |
+| uncapped | -m | 56.055 | 117.705 | 83.557 |
+| between paths | -m | 46.523 | 62.660 | 66.192 |
+| uncapped | -m -j | 211.075 | 233.490 | 189.117 |
+| between paths | -m -j | 169.858 | 199.282 | 182.967 |
+
+In separate BLINK_LIFT_TRACE=1 runs of `blink -m guest registers-bench`
+both gave sum 429496773700000 with each library. Uncapped advanced the
+guest PC 800,000 times with individual entries and 100,000 with grouped
+entries. Between paths gave zero trace events for either. Neither
+experiment demonstrated a gain with the JIT on. The uncapped grouped
+case with the JIT off was faster than its plain control in 10 of 15
+rounds. Other builds were active and timings include startup. Neither
+change went into the patch set.
+
+### Movable private builders on two hosts
+
+With the installed translators preceding the extended LEA test,
+`node --test test/lift-local.test.cjs` initially failed to find
+ld.lld in the Mac layout. It passed 6/6 after the installer change.
+I ran `node scripts/build-clode-main.mjs --private-lift` and
+`node scripts/stage0.mjs bootstrap --out "$DEST"` with the private
+bundle and checkout-built engine on Linux x64 and Intel OS X 10.9.
+
+On 10.9, `node scripts/build-tjs.cjs` first failed in esbuild
+with missing _clock_gettime. I used the binaries from
+`go install github.com/evanw/esbuild/cmd/esbuild@v0.28.1` for
+CLODE_ESBUILD and the same command at v0.28.2 for ESBUILD_BINARY_PATH.
+The system ffi.h lacked declarations including ffi_closure_free.
+With CLODE_TJS_FFI=off and Clang 22 the engine built, printed
+tjs-shim-ok and passed the dependency check.
+
+After `node tools/lift/install-private.cjs` and a move into a path
+containing a space, du -sh showed 338M on Mac and 306M on Linux.
+On both, `sh test/fixtures/lift/relocated-builder.sh "$INSTALL" "$BUNDLE"`
+exported all four targets through a symlink with the adjacent tools.
+Each transfer digest printed and each lift-tool --verify reported
+4 eligible functions and 5 entries. On Linux, cmp also found identical
+Node and native linux-amd64 outputs and `node --test test/lift-checkout.test.cjs`
+passed 3/3 with the adjacent install and Blink through 0070.
+This is cross-target export only on the Mac. The test does not
+measure guest performance or validate a public package.
+
+### Register offsets in LEA
+
+Before the change, with LIFT_GUEST, LIFT_NM and LIFT_TOOL set on the
+Intel Mac, `node --test test/lift-tool.test.cjs` reported eligible=0,
+unsupported=2 on the two new offset functions. Review found that XOR
+could mask an error in the byte displacement. The final guest adds
+the results and includes a third offset, INT32_MIN on a 64-bit base.
+
+The same command passed generation for Linux and NetBSD on x64 and
+arm64. The three changed offsets reused all three objects. A fresh
+compile produced identical bytes. Both the incomplete and complete
+SIB examples were refused. On Linux x64 with BLINK_BUILT through 0070
+and LIFT_BUNDLE set, the execution case passed. Native execution and
+both table modes printed pair=ffffffffffffff81. Each library run
+traced all three entries. Each host skipped the other host's test.
+The lift-audit-test executable accepted two controls and refused all
+seven mutations.
+
+On the Intel Mac `node "$FIX/maps.cjs"` and all four target builds
+of `lift-tool GUEST GUEST.functions TARGET OUTPUT --cache CACHE`
+agreed on 129, 9 and 566 selected instructions for hard, vec and
+litmus. Adjacent instructions shared entries. On Linux x64 with
+BLINK set to the build through 0070, `node "$FIX/generated.cjs"`
+passed all three guests under -m and -m -j, with 14/100, 9/9 and
+10/370 distinct entries completed in the separate short traces.
+The arithmetic forms access registers only. Actual memory operations
+remain with Blink. ARM execution of this revision is UNVERIFIED.
+
+### Linux x64 translated startup soak, December 30
+
+**Failed.** On pet at e9f04d11, 95/100 logged-out prompts passed.
+The gate requires 99. Five reached the 120-second limit. There were
+no crashes or wrong outputs. The minimum, median and maximum elapsed
+times including timeouts were 64, 90 and 120 seconds.
+
+For 2.1.353, the manifest and sha256sum agreed. The candidate and
+record commands above gave a startup map of 8,824 functions.
+`lift-tool guest reached.map linux-x64 library.so` built 8,682
+functions, all partial, with 213,586 entries and 298,593 translated
+instructions. It reported 142 skipped functions, three undecoded
+tails and two oversized functions. The build took 258,477 ms and
+`--verify` passed.
+
+With a temporary home, pinned local release directory, BLINK_BUILT,
+LIFT_SOAK_LIBRARY and LIFT_SOAK_EXPECTED set, I ran
+`BAUDE_SOAK_LIMIT=120 BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs`.
+The original TAP reported run 2 selection mismatch and the aggregate
+above (cksum 721654122 813). Replaying checkSelection from 3c58e948
+on all 100 saved logs in soak.tsv order passed. There were 91 additional
+acceptance events. That verifies selection only. The five timeouts
+still fail the gate. The source and translation scratch was removed.
+
+The timeout rows in soak.tsv (cksum 3951307514 1139) were 9–13.
+Inspecting runs/N.pad and checking runs/N.out for `Not logged in`
+showed no such message on 9–11 and the expected text on 12–13.
+The same pad lengths 8–12 finished in 103, 113, 93, 90 and 99 seconds
+on 57–61. This does not establish a cause or demonstrate an interactive
+prompt within three seconds. A full rerun on the newer translator is
+outstanding. Keep PIE and the translated release hold.
+
+### Private builder integration after 3c58e948
+
+On Linux x64 the rebuilt, relocated translator passed the generation
+case with LIFT_TOOL, LIFT_GUEST and LIFT_NM set. Running
+`node --test --test-concurrency=1 test/lift-tool.test.cjs test/lift-map.test.cjs`
+reported 12 passes and one execution skip. With BLINK_BUILT
+and LIFT_BUNDLE set in a separate container the execution case passed
+and the generation case skipped.
+
+After `node tools/lift/install-private.cjs`, moving the installation
+and invoking it through a symlink, `cmp node.so tjs.so` exited zero for
+the linux-amd64 fixture. Both SHA-256 digests were
+`4df97230bfd5a36f9f2989dee0ac0f342889dec9e565a7b037af005b405268e9`.
+`sh test/fixtures/lift/relocated-builder.sh` passed for all four targets.
+With LIFT_CHECKOUT_BUILD, BLINK_BUILT, LIFT_PRIVATE_CLODE and LIFT_ADJACENT
+set, `node --test test/lift-checkout.test.cjs` passed all three cases,
+including the two-release comparison and installed worker.
+
+The Linux suite for 3c58e948 had five failures. Two tests lacked
+the private build setting, two behavioral test files matched the
+scanner heuristic, one child lacked an isolated home and the build
+diagram needed regeneration. With CLODE_LIFT_WORK, CLODE_LIFT_STAGE
+and CLODE_LIFT_BUILD set to the checkout and CLODE_LIFT=0,
+`node --test test/cli-surface.test.cjs` also reproduced a status
+of 1 instead of 2 for the missing guest. With the two private CLI
+cases isolated, all 14 passed under those settings on the Intel Mac.
+
+On 8596fb53, `npm test` as tester in a fresh Linux x64 container
+passed 4,509 with zero failures and 1,166 skips. The forced-win32
+prefilter also passed 578 tests across 54 files. This run used Node
+26.15.0 and the suite log had cksum 2448037312 1504990. Online
+workloads and actual Windows execution require separate checks.
+
+### Linux x64 startup with the JIT and register translations
+
+One paired measurement per build on pet, from 8596fb53, using PIE,
+page tables and the same private library. Both temporary builds
+logged the first advance of the guest PC in LiftRun and the first
+return from a rechecked JIT hook in CallJitPath. The trial allowed
+the JIT with an identified library and kept condition flags live
+while a library was active. The control kept the usual JIT policy.
+Both passed the generated execution case of
+`node --test --test-name-pattern='generated blocks run' test/lift-tool.test.cjs`.
+
+After fetchClaude checked the 2.1.353 guest against the manifest,
+`node tools/lift/candidates.cjs` and `node tools/lift/record.cjs` with
+the control produced a map with 8,833 functions. The relocated
+`lift-tool guest reached.map linux-x64 library.so` took 242,192 ms
+on one worker and built 8,691 partial functions with 249,092 entries
+and 359,593 translated instructions. It reported 142 skipped, three
+undecoded tails and three oversized functions. Remill logged that
+VMOVQ_XMMdq_GPR64q required amd64_avx. The subsequent `--verify` passed.
+
+With the two first-event checks added to a temporary copy of
+`node tools/lift/check.cjs BUILD GUEST SHA256 VERSION MAP MANIFEST LIBRARY`,
+each translated run logged an advance. The four plain runs and the
+two translated trial runs logged a JIT return. The translated control
+runs logged none. Output and selection checks passed.
+
+| build | version plain ms | version translated ms | logged-out prompt plain ms | logged-out prompt translated ms |
+| --- | ---: | ---: | ---: | ---: |
+| trial | 3507 | 5342 | 19092 | 26000 |
+| control | 2109 | 5662 | 18936 | 68129 |
+
+The trial ran first. Both translated prompts were slower than their
+plain counterparts. This comparison cannot isolate flag handling
+from JIT effects, establish reliability or measure an interactive
+login. The scratch builds and private inputs were removed. The
+measurement log had cksum 1214574401 3437. No JIT change landed.
+
+### December 30 generated fixtures through patch 0070
+
+With the 3c58e948 tree and matching bundles, each new VM built all
+70 patches. With BLINK_BUILT and LIFT_BUNDLE set, each passed
+`node --test --test-name-pattern='generated blocks run around the protected increment' test/lift-tool.test.cjs`
+with one pass and no skips. Using the native Linux x64 oracle,
+`BLINK=... node test/fixtures/lift/generated.cjs` then produced the
+results below. The Linux x64 row comes from the register offsets run
+above. The counts are distinct completed entries in separate short
+traces. Passing a full comparison requires both -m and -m -j. The
+first invocation omits -j but patch 0060 disables JIT upon acceptance.
+
+| host | vec | litmus | hard | report cksum and bytes |
+| --- | --- | --- | --- | --- |
+| Linux x64 | 9/9 | 10/370 | 14/100 | See register offsets |
+| NetBSD 11.0_RC2 arm64 | 9/9 | 10/370 | 14/100 | 2214098519 1852 |
+| NetBSD 11.1 x64 | 9/9 | 10/370 | 14/100 | 902196160 986 |
+| Ubuntu arm64 | 9/9 | 10/370 | timed out | 2836592034 2882 |
+
+The NetBSD arm64 run took 89 seconds. The NetBSD x64 log ended
+with NETBSD-X64-DONE and VM-CLEAN. Ubuntu stopped after 668 seconds.
+Its first `blink -m ./hard` exceeded 360 seconds (ETIMEDOUT).
+The log showed acceptance and then `missing syscall 0x1b3`, also
+present in the passing litmus log. The timeout prevented the -j
+and short trace runs of hard. No retries. All guest scratch was
+removed. The VM results do not establish behavior on bare hardware.
+
+On pet, `timeout -k 2 30 taskset -c CPUS ./hard` on the very same
+guest (cksum 1664823673 1011696) ran natively in 0.50 s with two
+allowed CPUs and matched hard.native, including the XADD result.
+With one CPU it exited 124 in 30.02 s after printing the expected
+locked result and before printing the ordering result. This suggests
+a scheduling cost in the two-thread test. The Ubuntu run's last
+completed phase is unknown. The harness now prints the tail of both
+child streams on spawn errors. The deadline and oracle are unchanged.

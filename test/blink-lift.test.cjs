@@ -3,8 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
+const { compileGuest } = require('./baude-guest.cjs');
+const { LOADER_NAME, fixtureArgs } = require('./baude-fixtures.cjs');
+const { blobulateBaude } = require('../libexec/baude-blobulate.cjs');
 const { why, setup, guest, blinkOpts } = require('./blink-harness.cjs');
 
 function within(b, start, size) {
@@ -74,34 +78,69 @@ function elf(b) {
   return { ph, sh, symbol, fileOffset, buildId };
 }
 
-function makeLibrary(c, t) {
+function makeLibrary(c, t, kind = 'direct', packaged = false) {
+  const identified = kind === 'identified' || kind === 'without-access';
+  const registers = kind === 'registers' || identified;
   const bin = path.join(c.tmp, 'liftguest');
-  guest('liftguest-static', bin);
+  if (packaged) {
+    const loader = path.join(c.out, 'musl', 'lib', LOADER_NAME);
+    const name = 'liftpartial-musl';
+    compileGuest(fixtureArgs(name, bin, loader), { name });
+    if (packaged === 'in-place') {
+      // Give the prebuilt guest a large interpreter slot without
+      // changing the mapped name, build ID or any instruction.
+      const data = fs.readFileSync(bin);
+      const info = elf(data);
+      const index = info.ph.findIndex(p => p.type === 3);
+      assert.ok(index >= 0);
+      const ph = Number(data.readBigUInt64LE(32)) + index * 56;
+      const { off, size } = info.ph[index];
+      const space = Buffer.alloc(768);
+      data.copy(space, 0, off, off + size);
+      data.writeBigUInt64LE(BigInt(data.length), ph + 8);
+      data.writeBigUInt64LE(BigInt(space.length), ph + 32);
+      fs.writeFileSync(bin, Buffer.concat([data, space]));
+    }
+  } else {
+    guest('liftguest-static', bin);
+  }
   const info = elf(fs.readFileSync(bin));
   const id = info.buildId();
-  fs.writeFileSync(path.join(c.tmp, 'liftguest-id.h'),
-    `#define LIFT_GUEST_ADD 0x${info.symbol('L_add').toString(16)}ull\n`
-    + `#define LIFT_GUEST_PARTIAL 0x${info.symbol('L_partial').toString(16)}ull\n`
-    + `#define LIFT_GUEST_PARTIAL_SECOND 0x${info.symbol('L_partial_second').toString(16)}ull\n`
-    + `#define LIFT_GUEST_SPIN 0x${info.symbol('L_spin').toString(16)}ull\n`
-    + `#define LIFT_GUEST_SPIN_JMP 0x${info.symbol('L_spin_jmp').toString(16)}ull\n`
-    + `#define LIFT_GUEST_SPIN_END 0x${info.symbol('L_spin_end').toString(16)}ull\n`
-    + `#define LIFT_GUEST_POLL 0x${info.symbol('L_poll').toString(16)}ull\n`
-    + `#define LIFT_GUEST_POLL_READ 0x${info.symbol('L_poll_read').toString(16)}ull\n`
-    + `#define LIFT_GUEST_POLL_END 0x${info.symbol('L_poll_end').toString(16)}ull\n`
-    + `#define LIFT_GUEST_CHANGE 0x${info.symbol('L_change').toString(16)}ull\n`
-    + `#define LIFT_GUEST_WAIT 0x${info.symbol('L_wait').toString(16)}ull\n`
-    + `#define LIFT_GUEST_WAIT_END 0x${info.symbol('L_wait_end').toString(16)}ull\n`
-    + `#define LIFT_GUEST_BAD 0x${info.symbol('L_bad').toString(16)}ull\n`
-    + `#define LIFT_GUEST_BAD_END 0x${info.symbol('L_bad_end').toString(16)}ull\n`
-    + `#define LIFT_GUEST_RECURSIVE 0x${info.symbol('L_recursive').toString(16)}ull\n`
-    + `#define LIFT_GUEST_RECURSIVE_AFTER_CALL 0x${info.symbol('L_recursive_after_call').toString(16)}ull\n`
-    + `#define LIFT_GUEST_RECURSIVE_END 0x${info.symbol('L_recursive_end').toString(16)}ull\n`
-    + `#define LIFT_GUEST_RECURSIVE_SEEN 0x${info.symbol('recursive_lifted').toString(16)}ull\n`
+  const symbols = ['partial', 'partial_second'];
+  const entries = ['L_partial'];
+  if (!registers) {
+    symbols.push('add', 'spin', 'spin_jmp', 'spin_end', 'poll', 'poll_read', 'poll_end',
+      'change', 'wait', 'wait_end', 'bad', 'bad_end', 'recursive', 'recursive_after_call',
+      'recursive_end', 'recursive_seen');
+    entries.unshift('L_add');
+    entries.push('L_spin', 'L_poll', 'L_change', 'L_wait', 'L_bad', 'L_recursive');
+  } else if (!packaged) {
+    symbols.push('prefix', 'access', 'resume', 'return', 'wait_again', 'wait_ret', 'entered', 'entered_ret');
+    entries.push('L_prefix');
+    if (kind !== 'without-access') entries.push('L_access');
+    entries.push('L_resume', 'L_wait_again', 'L_entered');
+  }
+  const header = symbols.map(name => {
+    const symbol = name === 'recursive_seen' ? 'recursive_lifted' : 'L_' + name;
+    return `#define LIFT_GUEST_${name.toUpperCase()} 0x${info.symbol(symbol).toString(16)}ull\n`;
+  }).join('');
+  fs.writeFileSync(path.join(c.tmp, 'liftguest-id.h'), header
     + `#define LIFT_GUEST_ID_ADDR 0x${id.addr.toString(16)}ull\n`
     + `#define LIFT_GUEST_ID_BYTES {${[...id.bytes].map(n => `0x${n.toString(16)}`).join(',')}}\n`);
+  let expected;
+  if (identified) {
+    const hashes = [
+      fs.readFileSync(bin),
+      Buffer.from(JSON.stringify(entries.map(name => info.symbol(name))) + '\n'),
+      fs.readFileSync(path.join(__dirname, 'fixtures', 'blink', 'lift-test-build.json')),
+    ].map(bytes => createHash('sha256').update(bytes).digest());
+    expected = hashes.map(h => h.toString('hex')).join(':');
+    const fields = hashes.map(h => '{' + [...h].join(',') + '}').join(',');
+    fs.appendFileSync(path.join(c.tmp, 'liftguest-id.h'), '#define FIXTURE_IDENTITIES ' + fields + '\n');
+  }
   const slots = Array(8).fill(null);
-  for (const name of ['L_add', 'L_partial', 'L_spin', 'L_poll', 'L_change', 'L_wait', 'L_bad', 'L_recursive']) {
+  assert.ok(entries.length <= slots.length);
+  for (const name of entries) {
     const pc = info.symbol(name);
     let slot = Math.imul(pc >>> 0, 0x9e3779b1) >>> 29;
     while (slots[slot]) slot = (slot + 1) & 7;
@@ -114,7 +153,7 @@ function makeLibrary(c, t) {
       : '.long 0\n.long 0\n').join('')
     + '.section .note.GNU-stack,"",@progbits\n');
   const lib = path.join(c.tmp, 'lifthost.so');
-  const src = path.join(__dirname, 'fixtures', 'blink', 'lifthost.c');
+  const src = path.join(__dirname, 'fixtures', 'blink', registers ? 'lifttable.c' : 'lifthost.c');
   const r = spawnSync('cc', ['-shared', '-nostdlib', '-ffreestanding', '-fPIC',
     '-I', c.tmp, '-I', c.out, '-o', lib, src, table], { encoding: 'utf8' });
   if (r.error && r.error.code === 'ENOENT') {
@@ -127,7 +166,8 @@ function makeLibrary(c, t) {
     t.skip('native compiler does not produce ELF');
     return null;
   }
-  return { bin, lib, data: fs.readFileSync(lib), add: info.symbol('L_add'), change: info.symbol('L_change') };
+  if (packaged) return { bin, lib, expected };
+  return { bin, lib, expected, data: fs.readFileSync(lib), add: info.symbol('L_add'), change: info.symbol('L_change') };
 }
 
 const modes = [[], ['-j'], ['-m'], ['-m', '-j']];
@@ -169,6 +209,318 @@ function checkRun(c, fixture, mode, file, expected, extra = {}, output = 'add: 4
   assert.equal(lines.length, expected === null ? 0 : 1, lines.join('\n'));
   if (expected !== null) assert.equal(lines[0].slice(lines[0].indexOf('lift:')), expected);
 }
+
+test('lift: ABI 2 checks guest, map and translator independently', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'identified');
+  if (!f) return;
+  function run(expected, reason) {
+    checkRun(c, f, ['-m'], f.lib, reason ? 'lift: not used: ' + reason : 'lift: using ' + f.lib,
+      { BLINK_LIFT_EXPECTED: expected }, reason ? 'partial: 42\n' : 'partial: 1042\n', 'partial');
+  }
+  run(f.expected);
+  run(undefined, 'missing or invalid identity');
+  run(f.expected + '0', 'missing or invalid identity');
+  run(f.expected.slice(1), 'missing or invalid identity');
+  run('x' + f.expected.slice(1), 'missing or invalid identity');
+  for (const [i, field] of ['guest', 'map', 'translator'].entries()) {
+    const parts = f.expected.split(':');
+    parts[i] = '00'.repeat(32);
+    run(parts.join(':'), field + ' identity mismatch');
+  }
+  const descriptor = elf(f.data).fileOffset(elf(f.data).symbol('lift_lib'));
+  for (const [offset, value, reason] of [
+    [4, 1, 'expected ABI 2'],
+    [8, 1, 'ABI 2 requires register translations'],
+  ]) {
+    const changed = Buffer.from(f.data);
+    changed.writeUInt32LE(value, descriptor + offset);
+    fs.writeFileSync(f.lib, changed);
+    run(f.expected, reason);
+  }
+  // Keep the full symbol size but end its readable segment after the ABI 1 prefix.
+  const truncated = Buffer.from(f.data);
+  const image = elf(truncated);
+  const va = image.symbol('lift_lib');
+  const index = image.ph.findIndex(p => p.type === 1 && p.va <= va && va + 160 <= p.va + p.size);
+  assert.ok(index >= 0);
+  const ph = Number(truncated.readBigUInt64LE(32)) + index * 56;
+  const size = BigInt(va + 64 - image.ph[index].va);
+  truncated.writeBigUInt64LE(size, ph + 32);
+  truncated.writeBigUInt64LE(size, ph + 40);
+  fs.writeFileSync(f.lib, truncated);
+  run(f.expected, 'short ABI 2 descriptor');
+  fs.writeFileSync(f.lib, f.data);
+  // Change only a trailing byte outside the segments. The mapped build ID
+  // still matches, and the guest must continue to run in plain Blink.
+  const before = elf(fs.readFileSync(f.bin)).buildId();
+  fs.appendFileSync(f.bin, Buffer.from([1]));
+  assert.deepEqual(elf(fs.readFileSync(f.bin)).buildId(), before);
+  run(f.expected, 'guest identity mismatch');
+});
+
+test('lift: table runs a register prefix and returns to Blink', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'registers');
+  if (!f) return;
+  for (const mode of [...modes].reverse()) {
+    const table = noDirectNetbsdAmd64 || mode.includes('-m');
+    checkRun(c, f, mode, '', null, {}, 'partial: 42\n', 'partial');
+    checkRun(c, f, mode, f.lib,
+      table ? `lift: using ${f.lib}` : 'lift: not used: needs memory kind 3',
+      {}, table ? 'partial: 1042\n' : 'partial: 42\n', 'partial');
+  }
+  const stale = Buffer.from(f.data);
+  stale.writeBigUInt64LE(0x400001n, elf(stale).fileOffset(elf(stale).symbol('lift_lib')) + 32);
+  const file = path.join(c.tmp, 'stale-registers.so');
+  fs.writeFileSync(file, stale);
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    checkRun(c, f, mode, file, 'lift: not used: made from another program', {}, 'partial: 42\n', 'partial');
+  }
+});
+
+for (const layout of ['appended', 'in-place']) {
+  test('lift: packaged ABI 2 checks the original guest with ' + layout + ' interpreter', async t => {
+    const skip = why();
+    if (skip) return t.skip(skip);
+    const c = setup();
+    const f = makeLibrary(c, t, 'identified', layout);
+    if (!f) return;
+    const out = path.join(c.tmp, 'baude-identified');
+    const { sha256 } = await blobulateBaude({
+      blink: path.join(c.out, 'blink'), loader: path.join(c.out, 'musl', 'lib', LOADER_NAME),
+      claude: f.bin, version: '0.0.0-test', out,
+    });
+    const cache = path.join(c.tmp, 'cache');
+    const bin = path.join(cache, 'clode', 'baude', sha256, 'claude');
+    const log = path.join(c.tmp, 'identified.log');
+    function check(accepted) {
+      const opts = blinkOpts(c);
+      delete opts.env.BAUDE_MEMORY;
+      Object.assign(opts.env, { BLINK_LOG_FILENAME: log, BLINK_LIFT: f.lib,
+        BLINK_LIFT_EXPECTED: f.expected, CLODE_LIFT: '1', XDG_CACHE_HOME: cache });
+      fs.rmSync(log, { force: true });
+      const r = spawnSync(out, [], opts);
+      const lines = fs.readFileSync(log, 'utf8');
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(lines.includes(accepted ? 'lift: using ' + f.lib : 'lift: not used: guest identity mismatch'), lines);
+      assert.equal(r.stdout, accepted ? '1042\n' : '42\n');
+    }
+    check(true);
+    check(true);
+    const unpacked = fs.readFileSync(bin);
+    const original = fs.readFileSync(f.bin);
+    assert.equal(unpacked.length > original.length, layout === 'appended');
+    // Same size and mapped build ID, different byte outside the loaded segments.
+    const changed = Buffer.from(unpacked);
+    changed[original.length - (layout === 'appended' ? 1 : 769)] ^= 1;
+    fs.writeFileSync(bin, changed);
+    check(false);
+    const altered = Buffer.from(unpacked);
+    if (layout === 'in-place') {
+      altered[altered.length - 2] = 1; // nonzero interpreter padding
+    } else {
+      const ph = Number(unpacked.readBigUInt64LE(32)) + elf(unpacked).ph.findIndex(p => p.type === 3) * 56;
+      altered[ph + 24] ^= 1; // unchanged p_paddr between the two edited fields
+    }
+    fs.writeFileSync(bin, altered);
+    check(false);
+    const alias = Buffer.from(unpacked);
+    const interp = elf(alias).ph.find(p => p.type === 3);
+    const name = alias.toString('utf8', interp.off, alias.indexOf(0, interp.off));
+    assert.ok(name.endsWith(LOADER_NAME));
+    const other = name.slice(0, -1) + 'x';
+    fs.linkSync(name, other);
+    alias.write(other, interp.off);
+    fs.writeFileSync(bin, alias);
+    check(false);
+    fs.writeFileSync(bin, unpacked);
+    check(true);
+  });
+}
+
+test('lift: table library selects page tables before baude loads its guest', async t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'registers', true);
+  if (!f) return;
+  const out = path.join(c.tmp, 'baude-table');
+  const { sha256 } = await blobulateBaude({
+    blink: path.join(c.out, 'blink'), loader: path.join(c.out, 'musl', 'lib', LOADER_NAME),
+    claude: f.bin, version: '0.0.0-test', out,
+  });
+  const log = path.join(c.tmp, 'cache', 'clode', 'baude', sha256, 'blink.log');
+  function run(extra) {
+    const opts = blinkOpts(c);
+    delete opts.env.BLINK_LOG_FILENAME;
+    delete opts.env.BAUDE_MEMORY;
+    fs.rmSync(log, { force: true });
+    Object.assign(opts.env, { BLINK_LIFT: f.lib, CLODE_LIFT: '1', XDG_CACHE_HOME: path.join(c.tmp, 'cache') }, extra);
+    return spawnSync(out, [], opts);
+  }
+  function check(extra, want, memory, reason) {
+    const r = run(extra);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, want + '\n');
+    const lines = fs.readFileSync(log, 'utf8').split('\n');
+    const choices = lines.filter(x => / memory: (direct|page table)/.test(x));
+    assert.equal(choices.length, 1);
+    assert.match(choices[0], memory);
+    const lift = lines.filter(x => x.includes('lift: '));
+    assert.equal(lift.length, reason ? 1 : 0);
+    if (reason) assert.ok(lift[0].endsWith(reason), lift[0]);
+    return choices[0].endsWith('memory: direct');
+  }
+  const direct = check({ BLINK_LIFT: '' }, 42, /memory: (direct|page table)/);
+  check({}, 1042, /memory: page table/, `lift: using ${f.lib}`);
+  check({ BAUDE_MEMORY: 'table' }, 1042, /memory: page table/, `lift: using ${f.lib}`);
+  const ordinary = direct ? /memory: direct$/ : /memory: page table/;
+  check({ CLODE_LIFT: '0' }, 42, ordinary);
+  check({ BLINK_LIFT: f.lib + '.missing' }, 42, ordinary, 'No such file or directory');
+  if (direct) check({ BAUDE_MEMORY: 'direct' }, 42, ordinary, 'needs memory kind 3');
+  const bad = run({ BAUDE_MEMORY: 'invalid' });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /BAUDE_MEMORY must be direct or table/);
+});
+
+test('lift: trace counts completed blocks including the same-PC handoff', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'identified');
+  if (!f) return;
+  const info = elf(fs.readFileSync(f.bin));
+  const pc = name => info.symbol('L_' + name).toString(16);
+  const log = path.join(c.tmp, 'blink.log');
+  const trace = () => [...fs.readFileSync(log, 'utf8').matchAll(/lift-trace: (\w+) (\w+)/g)]
+    .map(m => m.slice(1));
+  const control = spawnSync(path.join(c.out, 'blink'), ['-m', f.bin, 'omit-prefix'], blinkOpts(c));
+  assert.equal(control.status, 8, control.stderr);
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    for (const which of ['prefix', 'access']) {
+      const prefix = which === 'prefix';
+      const output = 'faults=1 word=1 result=' + (prefix ? 3042 : 2042) + '\n';
+      const expectation = [[pc('access'), pc('access')], [pc('resume'), pc('return')]];
+      if (prefix) expectation.unshift([pc('prefix'), pc('access')]);
+      for (const setting of [undefined, '1']) {
+        checkRun(c, f, mode, f.lib, 'lift: using ' + f.lib,
+          { BLINK_LIFT_EXPECTED: f.expected, BLINK_LIFT_TRACE: setting }, output, which);
+        assert.deepEqual(trace(), setting ? expectation : []);
+      }
+    }
+  }
+});
+
+test('lift: a missing entry hands off without calling the translation', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'without-access');
+  if (!f) return;
+  const info = elf(fs.readFileSync(f.bin));
+  const pc = name => info.symbol('L_' + name).toString(16);
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    checkRun(c, f, mode, f.lib, 'lift: using ' + f.lib,
+      { BLINK_LIFT_EXPECTED: f.expected, BLINK_LIFT_TRACE: '1' },
+      'faults=1 word=1 result=42\n', 'access');
+    const log = fs.readFileSync(path.join(c.tmp, 'blink.log'), 'utf8');
+    assert.deepEqual(log.match(/lift-trace: .*/g), ['lift-trace: ' + pc('resume') + ' ' + pc('return')]);
+  }
+});
+
+test('lift: table hands a protected increment to Blink and resumes', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'registers');
+  if (!f) return;
+  for (const mode of modes) {
+    for (const which of ['prefix', 'access']) {
+      const table = noDirectNetbsdAmd64 || mode.includes('-m');
+      const value = table ? (which === 'prefix' ? 3042 : 2042) : 42;
+      checkRun(c, f, mode, '', null, {}, 'faults=1 word=1 result=42\n', which);
+      checkRun(c, f, mode, f.lib,
+        table ? `lift: using ${f.lib}` : 'lift: not used: needs memory kind 3',
+        {}, `faults=1 word=1 result=${value}\n`, which);
+    }
+  }
+});
+
+test('lift: table maps the guest interval from the Linux PIE collision', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'registers');
+  if (!f) return;
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    checkRun(c, f, mode, f.lib, `lift: using ${f.lib}`, {}, 'mapped: 1042\n', 'table-map');
+  }
+});
+
+test('lift: table keeps a guest page independent of the live PIE image', async t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  if (process.platform !== 'linux' || process.arch !== 'x64') {
+    return t.skip('Linux x64 PIE layout and /proc maps');
+  }
+  const c = setup();
+  const f = makeLibrary(c, t, 'registers');
+  if (!f) return;
+  const opts = blinkOpts(c);
+  opts.env.BLINK_LIFT = f.lib;
+  const blink = path.resolve(c.out, 'blink');
+  fs.writeFileSync(opts.env.BLINK_LOG_FILENAME, '');
+  const child = spawn(blink, ['-m', f.bin, 'live-map'], opts);
+  const { once } = require('node:events');
+  const ended = once(child, 'close');
+  let output = '';
+  try {
+    for await (const chunk of child.stdout) {
+      output += chunk;
+      if (output !== 'ready\n') continue;
+      const maps = fs.readFileSync(`/proc/${child.pid}/maps`, 'utf8');
+      const image = maps.split('\n').find(row => row.includes(' r-xp ') &&
+        row.endsWith(' ' + fs.realpathSync(blink)));
+      assert.ok(image, 'executable Blink mapping');
+      const address = BigInt('0x' + image.split('-')[0]);
+      const guest = address - 0x20000000000n;
+      if (guest < 0x400000000000n || guest >= 0x700000000000n) {
+        return t.skip('host image outside the guest fixture window');
+      }
+      t.diagnostic(`guest 0x${guest.toString(16)} plus direct skew lands on ${image}`);
+      child.stdin.end(guest.toString(16) + '\n');
+    }
+    assert.deepEqual(await ended, [0, null]);
+    assert.equal(output, 'ready\nmapped: 1042\n');
+    assert.ok(fs.readFileSync(opts.env.BLINK_LOG_FILENAME, 'utf8').includes(`lift: using ${f.lib}`));
+  } finally {
+    if (!child.stdin.writableEnded) child.stdin.end();
+    await ended;
+  }
+});
+
+test('lift: table retires a register loop while another thread changes code', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'registers');
+  if (!f) return;
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    const opts = blinkOpts(c, 20000);
+    fs.writeFileSync(opts.env.BLINK_LOG_FILENAME, '');
+    opts.env.BLINK_LIFT = f.lib;
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, f.bin, 'table-drop'], opts);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, 'loop=1042 after=42\n');
+    const log = fs.readFileSync(opts.env.BLINK_LOG_FILENAME, 'utf8');
+    assert.deepEqual(log.match(/lift: .*/g), [`lift: using ${f.lib}`, 'lift: dropped: code changed']);
+  }
+});
 
 test('lift: runs the library function', t => {
   const skip = directWhy();
@@ -557,7 +909,39 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
   assert.ok(fs.existsSync(path.join(c.out, 'liftabi.h')), 'Blink build must install liftabi.h');
   const f = makeLibrary(c, t);
   if (!f) return;
+  // Give each occupied entry its own one-byte range. The table is
+  // hashed, so sort by PC independently of slot order.
+  function narrow(data, change) {
+    const info = elf(data);
+    const start = info.fileOffset(info.symbol('ranges'));
+    const entries = info.fileOffset(info.symbol('entries'));
+    const rows = Array.from({ length: 8 }, (_, i) => data.readUInt32LE(entries + i * 8))
+      .sort((a, b) => a - b).map(pc => [pc, pc + 1]);
+    assert.ok(rows[0][0] > 1);
+    change(rows);
+    rows.forEach(([lo, hi], i) => {
+      data.writeBigUInt64LE(BigInt(lo), start + 16 * i);
+      data.writeBigUInt64LE(BigInt(hi), start + 16 * i + 8);
+    });
+  }
   const variants = [
+    ['entry at an exclusive range end', b => narrow(b, rows => {
+      const pc = rows[7][0];
+      rows[7] = [pc - 1, pc];
+    }), 'no lift_lib'],
+    ['entry missing from reversed ranges', b => narrow(b, rows => {
+      rows.reverse();
+      const pc = rows[4][0];
+      rows[4] = [pc - 1, pc];
+    }), 'no lift_lib'],
+    ['entry before the first range', b => narrow(b, rows => {
+      const pc = rows[0][0];
+      rows[0] = [pc + 1, pc + 2];
+    }), 'no lift_lib'],
+    ['entry in a gap', b => narrow(b, rows => {
+      const pc = rows[3][0];
+      rows[3] = [pc - 1, pc];
+    }), 'no lift_lib'],
     ['not a library for this machine', b => b.writeUInt16LE(0, 18)],
     ['file is cut short', b => {
       const end = Math.max(...elf(b).ph.filter(p => p.type === 1).map(p => p.off + p.size));
@@ -635,7 +1019,10 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
       b.writeUInt32LE(f.add, entry);
       b.writeInt32LE(0x7fffffff, entry + 4);
     }, 'no lift_lib'],
-    ['made for another Blink (abi 2, want 1)', b => b.writeUInt32LE(2, elf(b).fileOffset(elf(b).symbol('lift_lib')) + 4)],
+    ['made for another Blink (abi 3, want 1 or 2)', b => b.writeUInt32LE(3, elf(b).fileOffset(elf(b).symbol('lift_lib')) + 4)],
+    ['short ABI 2 descriptor', b => b.writeUInt32LE(2, elf(b).fileOffset(elf(b).symbol('lift_lib')) + 4)],
+    ['direct library relabeled as registers', b => b.writeUInt32LE(3,
+      elf(b).fileOffset(elf(b).symbol('lift_lib')) + 8), 'offset does not fit'],
     ['needs memory kind 2', b => b.writeUInt32LE(2, elf(b).fileOffset(elf(b).symbol('lift_lib')) + 8)],
     ['offset does not fit', b => b.writeBigInt64LE(0x7fffffffffffffffn,
       elf(b).fileOffset(elf(b).symbol('lift_lib')) + 24)],
@@ -666,6 +1053,25 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
         {}, table ? 'add: 42\n' : 'add: 1042\n');
     }
   });
+  for (const order of ['ascending', 'reverse', 'nested']) {
+    await t.test('valid ranges: ' + order, () => {
+      const b = Buffer.from(f.data);
+      narrow(b, rows => {
+        if (order === 'reverse') rows.reverse();
+        if (order === 'nested') {
+          // Cover the third entry only in the first range. Spanning
+          // distant text sections can include unrelated writable pages.
+          const end = rows[2][1];
+          rows[0][1] = end;
+          rows[2] = [end, end + 1];
+        }
+      });
+      const file = path.join(c.tmp, 'ranges-' + order + '.so');
+      fs.writeFileSync(file, b);
+      checkRun(c, f, ['-m'], file, 'lift: not used: needs memory kind 1');
+      if (!noDirectNetbsdAmd64) checkRun(c, f, [], file, 'lift: using ' + file, {}, 'add: 1042\n');
+    });
+  }
   await t.test('BLINK_SKEW disagrees with the library', () => {
     for (const mode of modes) checkRun(c, f, mode, f.lib,
       'lift: not used: offset does not fit', { BLINK_SKEW: '0x30000000000' });

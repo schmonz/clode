@@ -1,0 +1,47 @@
+blink patch 0067: INC sets auxiliary carry when the low nibble wraps
+
+INC has an implicit addend of one. The generic ALU function's last
+argument is unused for this operation. Check the low result nibble.
+
+On Linux x64, gcc -O2 -static -mno-red-zone -o incflags incflags.c
+and ./incflags printed 0 of 8192 wrong. Before this patch,
+blink -m ./incflags printed 602 wrong and -m -j printed 512 wrong.
+
+--- a/blink/alu.c
++++ b/blink/alu.c
+@@ -294,7 +294,7 @@
+   x = x64;
+   z = x + 1;
+   sf = z >> 31;
+-  af = (z & 15) < (y & 15);
++  af = (z & 15) == 0;
+   of = ((z ^ x) & (z ^ 1)) >> 31;
+   return BumpFlags(m, z, af, of, sf);
+ }
+@@ -304,7 +304,7 @@
+   u32 of, sf, af;
+   z = x + 1;
+   sf = z >> 63;
+-  af = (z & 15) < (y & 15);
++  af = (z & 15) == 0;
+   of = ((z ^ x) & (z ^ 1)) >> 63;
+   return BumpFlags(m, z, af, of, sf);
+ }
+@@ -325,7 +325,7 @@
+   x = x64;
+   z = x + 1;
+   sf = z >> 7;
+-  af = (z & 15) < (y & 15);
++  af = (z & 15) == 0;
+   of = ((z ^ x) & (z ^ 1)) >> 7;
+   return BumpFlags(m, z, af, of, sf);
+ }
+@@ -687,7 +687,7 @@
+   x = x64;
+   z = x + 1;
+   sf = z >> 15;
+-  af = (z & 15) < (y & 15);
++  af = (z & 15) == 0;
+   of = ((z ^ x) & (z ^ 1)) >> 15;
+   return BumpFlags(m, z, af, of, sf);
+ }

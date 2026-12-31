@@ -318,12 +318,34 @@ const SURFACE = {
 // table, plus the branch in clode-main.cjs that runs it. `bootstrap` takes no
 // positional because the thing it builds is not a product — it is clode.
 const CHECKOUT_ONLY_VERBS = {
+  lift: {
+    summary: 'translate a local guest into one experimental library',
+    subjectClass: null, subjects: {}, defaultSubject: null,
+    invocation: 'node scripts/stage0.mjs',
+    flags: { '--for': 'target platform and architecture (default this host)',
+             '--guest': 'local Linux x64 executable',
+             '--map': 'tested numeric map for this executable',
+             '--build': 'matching translator build directory',
+             '--work': 'private cache and snapshot directory',
+             '--out': 'new library path' },
+    env: [
+      { name: 'CLODE_LIFT_WORK', doc: 'private workspace enabling experimental baude selection on checkout runs' },
+      { name: 'CLODE_LIFT_BUILD', doc: 'absolute directory of the matching translator build' },
+      { name: 'CLODE_LIFT_STAGE', doc: 'absolute directory holding tested numeric maps' },
+      { name: 'CLODE_LIFT_LOCAL_BLINK', doc: 'absolute Blink build directory for private Linux x64 map generation without a mirror' },
+      { name: 'CLODE_LIFT_MAPS', doc: 'trusted HTTPS or file URL for missing maps' },
+      { name: 'CLODE_LIFT_BACKGROUND=1', doc: 'prepare the newest input in the background' },
+      { name: 'CLODE_LIFT_SCHEDULER', doc: 'absolute path to big-job on a shared host' },
+      { name: 'CLODE_LIFT_LATEST=1', doc: 'use the latest version even before translation finishes' },
+      { name: 'CLODE_LIFT=0', doc: 'disable translation for checkout launches' },
+    ],
+  },
   bootstrap: {
     summary: 'build clode itself from this source checkout (the builder, not a product)',
     subjectClass: null,
     subjects: {},
     defaultSubject: null,
-    // The one verb that is NOT invoked as `clode <verb>`: there is no `clode` that
+    // This verb is NOT invoked as `clode <verb>`: there is no `clode` that
     // accepts bootstrap (bin/ is empty, and a shipped binary refuses it — that is the
     // whole point of CHECKOUT_ONLY_VERBS), so renderHelp's hardcoded `clode ` prefix was
     // advertising an invocation that does not exist. Optional, defaulting to 'clode', so
@@ -385,18 +407,27 @@ const CHECKOUT_ONLY_VERBS = {
 //   'shipped'  — the built clode binary: SURFACE exactly.
 //   'checkout' — scripts/stage0.mjs in a source checkout: SURFACE plus
 //                CHECKOUT_ONLY_VERBS.
-// Returns a fresh TOP-LEVEL object with a fresh `verbs` map. Nothing deeper is copied:
+//   'private-lift' — the shipped surface plus a copy of lift with its own invocation and no checkout env. // Returns a fresh TOP-LEVEL object with a fresh `verbs` map. Nothing deeper is copied:
 // `globals`, `env` and every verb DEFINITION are the same objects SURFACE holds, so
 // `surfaceFor('shipped').globals['--x'] = 1` really does write through to SURFACE. That
 // sharing is deliberate for the definitions — one definition per verb, whoever asks — and
 // this comment used to claim the copy was defensive ("the caller cannot mutate SURFACE
 // through it"), which was simply false. Nothing in this repo mutates a returned surface;
-// the guarantee on offer is "the two entry points get different verb MAPS", not immunity.
+// the guarantee on offer is "the entry points get different verb MAPS", not immunity.
 // `elsewhere` is the OTHER half of the split: the verbs this entry point does not
 // have BUT SOMETHING ELSE DOES. It exists so that a shipped clode asked to bootstrap
 // can say where bootstrap lives instead of "unknown command" — still a property of
 // the data (parseArgv reads the field; no conditional anywhere names 'bootstrap').
 function surfaceFor(kind) {
+  if (kind === 'private-lift') {
+    const surface = surfaceFor('shipped');
+    const lift = surface.elsewhere.lift;
+    surface.verbs.lift = { ...lift, invocation: 'clode', env: [],
+      summary: 'translate the newest installed baude input with CLODE_LIFT_WORK and CLODE_LIFT_STAGE, or supply explicit files',
+      flags: { ...lift.flags, '--build': 'override the adjacent translator directory' } };
+    delete surface.elsewhere.lift;
+    return surface;
+  }
   if (kind === 'shipped') {
     return { verbs: Object.assign({}, SURFACE.verbs), globals: SURFACE.globals, env: SURFACE.env,
              elsewhere: Object.assign({}, CHECKOUT_ONLY_VERBS) };

@@ -1,0 +1,533 @@
+#include "lift.h"
+#include <llvm/ADT/ScopeExit.h>
+#include <llvm/ADT/StringExtras.h>
+#include <llvm/IR/LegacyPassManager.h>
+#include <llvm/IR/Verifier.h>
+#include <llvm/MC/TargetRegistry.h>
+#include <llvm/Object/ELF.h>
+#include <llvm/Support/FileSystem.h>
+#include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/Program.h>
+#include <llvm/Support/SHA256.h>
+#include <llvm/Support/TargetSelect.h>
+#include <llvm/Target/TargetMachine.h>
+#include <algorithm>
+#include <chrono>
+#ifdef LIFT_PRIVATE_INSTALL
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+#include <filesystem>
+#include <fstream>
+#include <remill/BC/Util.h>
+#endif
+#include <sys/resource.h>
+#include <stdexcept>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/file.h>
+
+using namespace llvm;
+using object::ELF64LEFile;
+
+[[noreturn]] void fail(const Twine &message) {
+  throw std::runtime_error(message.str());
+}
+
+template <typename T> static T checked(Expected<T> value) {
+  if (!value) fail(toString(value.takeError()));
+  return std::move(*value);
+}
+
+static std::unique_ptr<MemoryBuffer> readInput(StringRef path, uint64_t limit) {
+  auto data = MemoryBuffer::getFile(path, false, false);
+  if (!data) fail(path + ": " + data.getError().message());
+  if ((*data)->getBufferSize() > limit) fail("input exceeds size limit");
+  return std::move(*data);
+}
+
+static std::string digest(StringRef data) {
+  return toHex(SHA256::hash(arrayRefFromStringRef(data)), true);
+}
+
+#ifdef LIFT_PRIVATE_INSTALL
+static std::string privateLinker;
+
+// Avoid charging the full linker image to the translator's peak RSS.
+static std::string linkerDigest(const std::string &path) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input) fail("cannot open installed linker");
+  std::vector<char> chunk(65536);
+  SHA256 hash;
+  uint64_t size = 0;
+  while (input) {
+    input.read(chunk.data(), chunk.size());
+    size += input.gcount();
+    if (size > (512ull << 20)) fail("installed linker too large");
+    hash.update(StringRef(chunk.data(), input.gcount()));
+  }
+  if (!input.eof() || input.bad()) fail("cannot read installed linker");
+  return toHex(hash.final(), true);
+}
+
+static void checkInstall() {
+#ifdef __APPLE__
+  uint32_t size = 1024;
+  std::vector<char> path(size);
+  if (_NSGetExecutablePath(path.data(), &size)) {
+    path.resize(size);
+    if (_NSGetExecutablePath(path.data(), &size)) fail("cannot locate translator");
+  }
+  auto exe = std::filesystem::canonical(path.data());
+#else
+  auto exe = std::filesystem::read_symlink("/proc/self/exe");
+#endif
+  if (!exe.is_absolute()) fail("cannot locate translator");
+  auto root = exe.parent_path();
+  auto share = root / "share";
+#ifdef __APPLE__
+  privateLinker = (root / "clang22/bin/ld.lld").string();
+#else
+  privateLinker = (root / "ld.lld").string();
+#endif
+  auto bc = (share / "remill/22/semantics/amd64.bc").string();
+  if (digest(readInput(bc, 16ull << 20)->getBuffer()) != LIFT_SEMANTIC_HASH)
+    fail("installed semantics mismatch");
+  if (linkerDigest(privateLinker) != LIFT_LINKER_HASH)
+    fail("installed linker mismatch");
+  if (digest(readInput((root / "translator.manifest").string(), 65536)->getBuffer()) != LIFT_BUILD)
+    fail("installed translator manifest mismatch");
+  remill::SetShareDirectory(share);
+}
+#endif
+
+static uint32_t positiveDecimal(StringRef token) {
+  uint32_t n;
+  if (token.getAsInteger(10, n) || !n || token != std::to_string(n))
+    fail("expected a positive decimal integer");
+  return n;
+}
+
+// Admission uses measured peaks plus headroom for the next operation.
+// It can refuse a publication after a transient peak. It is not an OS cap.
+static uint64_t peakKiB(int who) {
+  struct rusage usage{};
+  if (getrusage(who, &usage)) fail("cannot measure memory use");
+#ifdef __APPLE__
+  return (uint64_t(usage.ru_maxrss) + 1023) / 1024;
+#else
+  return usage.ru_maxrss;
+#endif
+}
+
+struct Budget {
+  uint64_t limitKiB = 2048 * 1024;
+  void check(StringRef stage, uint64_t workKiB = 0, uint64_t linkKiB = 0,
+             uint32_t pc = 0) const {
+    auto need = peakKiB(RUSAGE_SELF) + workKiB +
+                std::max(linkKiB, peakKiB(RUSAGE_CHILDREN));
+    if (need > limitKiB)
+      fail(Twine("memory budget exceeded stage=") + stage + " pc=" + Twine(pc) +
+           " required_kib=" + Twine(need) + " limit_kib=" + Twine(limitKiB));
+  }
+};
+
+static Image parse(StringRef file, StringRef map, const Budget &budget) {
+  if (!file.starts_with("\177ELF\2\1")) fail("expected little-endian ELF64");
+  auto elf = checked(ELF64LEFile::create(file));
+  auto &header = elf.getHeader();
+  if (header.e_machine != ELF::EM_X86_64 || header.e_type != ELF::ET_EXEC)
+    fail("expected an x86-64 executable");
+  auto headers = checked(elf.program_headers());
+  Image image;
+  image.guestHash = digest(file);
+  image.mapHash = digest(map);
+  if (!map.ends_with("\n") || map.split('\n').first != image.guestHash)
+    fail("wrong guest digest or incomplete map");
+  for (auto &p : headers) {
+    if (p.p_offset > file.size() || p.p_filesz > file.size() - p.p_offset)
+      fail("segment outside file");
+    if (p.p_type == ELF::PT_LOAD &&
+        (p.p_filesz > p.p_memsz || p.p_vaddr > UINT64_MAX - p.p_memsz))
+      fail("invalid load range");
+    if (p.p_type != ELF::PT_NOTE) continue;
+    Error err = Error::success();
+    for (auto note : elf.notes(p, err)) {
+      if (note.getType() != ELF::NT_GNU_BUILD_ID || note.getName() != "GNU") continue;
+      auto id = note.getDescAsStringRef(p.p_align == 8 ? 8 : 4);
+      if (id.empty() || id.size() > 64 || !image.id.empty()) fail("invalid build ID");
+      image.id = id;
+    }
+    if (err) fail(toString(std::move(err)));
+  }
+  if (image.id.empty()) fail("missing build ID");
+  size_t off = image.id.data() - file.data();
+  for (auto &p : headers) {
+    if (p.p_type == ELF::PT_LOAD && (p.p_flags & ELF::PF_R) &&
+        off >= p.p_offset && off + image.id.size() <= p.p_offset + p.p_filesz)
+      image.idaddr = p.p_vaddr + (off - p.p_offset);
+  }
+  if (!image.idaddr) fail("build ID outside loaded image");
+
+  map = map.split('\n').second;
+  bool functions = map.consume_front("functions-v1\n");
+  uint32_t last = 0;
+  while (!map.empty()) {
+    auto [line, rest] = map.split('\n');
+    map = rest;
+    auto [lo, tail] = line.split(' ');
+    auto [hi, weight] = tail.split(' ');
+    Block b{positiveDecimal(lo), positiveDecimal(hi), {}};
+    if (tail.contains(' ')) b.weight = positiveDecimal(weight);
+    if (b.pc < last || b.end <= b.pc || (!functions && b.end - b.pc > 15)) fail("invalid block range");
+    if (image.blocks.size() == 65536) fail("too many ranges");
+    for (auto &p : headers) {
+      if (p.p_type != ELF::PT_LOAD || !p.p_memsz ||
+          b.end <= p.p_vaddr || b.pc >= p.p_vaddr + p.p_memsz) continue;
+      if (!b.bytes.empty() || b.pc < p.p_vaddr || b.end > p.p_vaddr + p.p_filesz ||
+          (p.p_flags & 7) != (ELF::PF_R | ELF::PF_X))
+        fail("block must lie in a single read-only executable segment");
+      b.bytes = file.substr(p.p_offset + (b.pc - p.p_vaddr), b.end - b.pc);
+    }
+    if (b.bytes.empty()) fail("block outside executable segment");
+    if (!functions) binding(b);  // Validate before publishing any batch.
+    image.blocks.push_back(b);
+    last = b.end;
+  }
+  if (image.blocks.empty()) fail("empty map");
+  std::stable_sort(image.blocks.begin(), image.blocks.end(),
+                   [](const Block &a, const Block &b) { return a.weight > b.weight; });
+  if (functions) {
+    auto regions = std::move(image.blocks);
+    image.blocks.clear();
+    budget.check("decode", 65536);
+    expandFunctions(image, regions, [&](size_t bytes, uint32_t pc) {
+      budget.check("decode", 8192 + (bytes + 1023) / 1024, 0, pc);
+    });
+  } else {
+    for (size_t i = 0; i < image.blocks.size(); ++i)
+      image.units.push_back({image.blocks[i], i, 1});
+  }
+  return image;
+}
+
+// Convert a scheduled prefix to publication order. After sorting, each
+// unit's slice must still identify its own translated operations.
+static void orderForPublication(Image &image) {
+  std::sort(image.units.begin(), image.units.end(),
+            [](const Unit &a, const Unit &b) { return a.region.pc < b.region.pc; });
+  std::sort(image.blocks.begin(), image.blocks.end(),
+            [](const Block &a, const Block &b) { return a.pc < b.pc; });
+  size_t first = 0;
+  uint32_t last = 0;
+  for (auto &unit : image.units) {
+    if (unit.region.pc < last || !unit.count || unit.count > image.blocks.size() - first ||
+        image.blocks[first].pc < unit.region.pc ||
+        image.blocks[first + unit.count - 1].end > unit.region.end)
+      fail("invalid function coverage");
+    unit.first = first;
+    first += unit.count;
+    last = unit.region.end;
+  }
+  if (first != image.blocks.size()) fail("uncovered operation");
+}
+
+static std::string compile(Module &m, TargetMachine &tm) {
+  if (verifyModule(m, &errs())) fail("invalid IR");
+  SmallVector<char, 4096> obj;
+  raw_svector_ostream stream(obj);
+  legacy::PassManager pm;
+  if (tm.addPassesToEmitFile(pm, stream, nullptr, CodeGenFileType::ObjectFile))
+    fail("cannot emit object");
+  pm.run(m);
+  return {obj.data(), obj.size()};
+}
+
+static void writeFile(StringRef path, StringRef data) {
+  std::error_code ec;
+  raw_fd_ostream f(path, ec);
+  if (ec) fail(ec.message());
+  f.write(data.data(), data.size());
+  f.close();
+  if (f.has_error()) {
+    f.clear_error();
+    fail("cannot write object");
+  }
+}
+
+static std::string keyFor(const Block &region, ArrayRef<Block> blocks, StringRef target) {
+  // Include every skipped byte. Only values read from dedicated slots
+  // may vary. Encode each boundary and slot type before the byte string.
+  std::string key = std::string(LIFT_BUILD) + ":" + target.str() +
+                    ":generic:pic:registers:skew0:";
+  SHA256 body;
+  size_t cursor = 0;
+  for (auto &b : blocks) {
+    auto op = binding(b);
+    key += std::to_string(b.pc - region.pc) + (b.entry ? "+" : "-") +
+           std::to_string(unsigned(op.form)) + ";";
+    if (op.hasSlot()) {
+      unsigned width = op.encodedSize();
+      size_t end = b.end - region.pc;
+      body.update(region.bytes.slice(cursor, end - width));
+      body.update(StringRef("\0\0\0\0\0\0\0\0", width));
+      cursor = end;
+    }
+  }
+  body.update(region.bytes.drop_front(cursor));
+  return digest(key + ":" + toHex(body.final(), true));
+}
+
+static std::string lookup(const std::string &path, const std::string &key) {
+  struct stat st;
+  if (lstat(path.c_str(), &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+      (st.st_mode & 077) || st.st_size <= 64 || st.st_size > (1 << 20)) return {};
+  auto file = MemoryBuffer::getFile(path, false, false, true);
+  if (!file) return {};
+  auto data = (*file)->getBuffer();
+  if (data.size() <= 64) return {};
+  auto object = data.drop_front(64).str();
+  return data.take_front(64) == digest(key + object) ? object : std::string();
+}
+
+static void install(const std::string &path, const std::string &key,
+                    const std::string &obj) {
+  std::string tmp = path + ".XXXXXX";
+  int fd = mkstemp(tmp.data());
+  if (fd < 0) fail("cannot create cache record");
+  auto cleanup = scope_exit([&] { unlink(tmp.c_str()); });
+  raw_fd_ostream out(fd, true);
+  out << digest(key + obj) << obj;
+  out.close();
+  if (out.has_error()) {
+    out.clear_error();
+    fail("cannot write cache record");
+  }
+  if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
+}
+
+struct Options {
+  Budget budget;
+  std::string cache;
+  uint32_t batch = 0, maxNew = 0, maxFunctions = 0;
+};
+
+static void requirePrivate(const std::string &path) {
+  struct stat st;
+  if (lstat(path.c_str(), &st) || !S_ISDIR(st.st_mode) ||
+      st.st_uid != geteuid() || (st.st_mode & 077))
+    fail("expected a private directory");
+}
+
+struct Progress {
+  size_t hits = 0, built = 0, published = 0;
+};
+
+static Triple targetTriple(StringRef name) {
+  if (name == "linux-x64") return Triple("x86_64-unknown-linux");
+  if (name == "linux-arm64") return Triple("aarch64-unknown-linux");
+  if (name == "netbsd-x64") return Triple("x86_64-unknown-netbsd");
+  if (name == "netbsd-arm64") return Triple("aarch64-unknown-netbsd");
+  fail("unsupported target");
+}
+
+static void translate(const Image &image, StringRef target, std::string output,
+                      const Options &options, Progress &progress) {
+  const auto &cache = options.cache;
+  if (!cache.empty()) requirePrivate(cache);
+  int lock = -1;
+  auto unlock = scope_exit([&] { if (lock >= 0) close(lock); });
+  if (options.batch) {
+    requirePrivate(output);
+    lock = open((output + "/.writer").c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) fail("cannot lock snapshot directory");
+    output += "/" + digest(image.guestHash + image.mapHash + LIFT_BUILD + target.str());
+  }
+  auto triple = targetTriple(target);
+  const bool arm = triple.getArch() == Triple::aarch64;
+  InitializeAllTargetInfos();
+  InitializeAllTargets();
+  InitializeAllTargetMCs();
+  InitializeAllAsmPrinters();
+  InitializeAllAsmParsers();
+  std::string err;
+  auto backend = TargetRegistry::lookupTarget(triple, err);
+  if (!backend) fail(err);
+  std::unique_ptr<TargetMachine> tm(backend->createTargetMachine(
+      triple, "generic", "", TargetOptions(), Reloc::PIC_));
+  if (!tm) fail("target unavailable");
+  LLVMContext ctx;
+  SmallString<256> absolute(output);
+  if (sys::fs::make_absolute(absolute)) fail("invalid output path");
+  std::string dir = absolute.str().str() + ".tmp.XXXXXX";
+  if (!mkdtemp(dir.data())) fail("cannot create temporary directory");
+  auto cleanup = scope_exit([&] { sys::fs::remove_directories(dir); });
+  auto library = dir + "/library.so", response = dir + "/objects.rsp";
+  std::string files;
+  uint64_t objectBytes = 0;
+  auto &budget = options.budget;
+  auto add = [&](std::string name, StringRef data) {
+    auto file = dir + "/" + name + ".o";
+    writeFile(file, data);
+    files += '"';
+    for (char c : file) {
+      if (c == '"' || c == '\\') files += '\\';
+      files += c;
+    }
+    files += "\"\n";
+  };
+  auto configure = [&](Module &m) {
+    m.setTargetTriple(triple);
+    m.setDataLayout(tm->createDataLayout());
+  };
+  Image ready;
+  ready.guestHash = image.guestHash;
+  ready.mapHash = image.mapHash;
+  ready.idaddr = image.idaddr;
+  ready.id = image.id;
+  size_t completed = 0;
+  auto publish = [&] {
+    budget.check("table", 8192 + ready.blocks.size());
+    Module table("table", ctx);
+    configure(table);
+    // The loader requires non-overlapping ranges in ascending PC order.
+    orderForPublication(ready);
+    emitTable(table, ready);
+    auto before = files.size();
+    auto tableObject = compile(table, *tm);
+    add("table", tableObject);
+    writeFile(response, files);
+    files.resize(before);
+    // Reserve 64 MiB plus four times the actual input size for lld.
+    budget.check("link", 0, 65536 + (objectBytes + tableObject.size() + 255) / 256);
+#ifdef LIFT_PRIVATE_INSTALL
+    StringRef linker = privateLinker;
+#else
+    StringRef linker = LIFT_LD;
+#endif
+    if (sys::ExecuteAndWait(linker, {linker, "--threads=1", "-shared", "-Bsymbolic", "--hash-style=both",
+        "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
+        "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
+    auto linked = readInput(library, 512ull << 20);
+    budget.check("verify", (linked->getBufferSize() + 1023) / 1024);
+    verifyLibrary(linked->getBuffer(), arm, ready);
+    budget.check("publish");
+    std::string path = output;
+    if (options.batch) {
+      auto n = std::to_string(completed);
+      path += "-" + std::string(5 - n.size(), '0') + n + ".so";
+    }
+    if (chmod(library.c_str(), 0600)) fail("cannot make library private");
+    if (options.batch ? rename(library.c_str(), path.c_str()) : link(library.c_str(), path.c_str()))
+      fail("cannot publish library");
+    progress.published = completed;
+    if (options.batch) errs() << "snapshot=" << path << "\n";
+  };
+  Emitter emit;
+  uint64_t next = options.batch;
+  for (auto &unit : image.units) {
+    if (options.maxFunctions && completed == options.maxFunctions) break;
+    auto &b = unit.region;
+    auto blocks = ArrayRef<Block>(image.blocks).slice(unit.first, unit.count);
+    budget.check("cache", 4096 + unit.count, 0, b.pc);
+    auto key = keyFor(b, blocks, target);
+    auto path = cache + "/" + key;
+    std::string obj;
+    if (!cache.empty()) obj = lookup(path, key);
+    if (obj.empty()) {
+      if (options.maxNew && progress.built == options.maxNew) break;
+      budget.check("compile", (emit ? 8192 : 65536) + unit.count * 16, 0, b.pc);
+      if (!emit) emit = registerEmitter(ctx);
+      Module m("registers", ctx);
+      configure(m);
+      emit(m, blocks);
+      obj = compile(m, *tm);
+      if (!cache.empty()) install(path, key, obj);
+      ++progress.built;
+    } else {
+      ++progress.hits;
+    }
+    budget.check("bind", 0, 0, b.pc);
+    objectBytes += obj.size();
+    bindObject(obj, blocks);
+    add(std::to_string(b.pc), obj);
+    ready.units.push_back({unit.region, ready.blocks.size(), unit.count});
+    ready.blocks.insert(ready.blocks.end(), blocks.begin(), blocks.end());
+    if (++completed == next) {
+      publish();
+      next *= 2;
+    }
+  }
+  if (progress.published != completed) publish();
+}
+
+int main(int argc, char **argv) {
+  try {
+    bool prefix = argc == 7 && StringRef(argv[5]) == "--verify-prefix";
+    bool verify = prefix || (argc == 6 && StringRef(argv[5]) == "--verify");
+    if (argc < 5 || (!verify && argc % 2 == 0))
+      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory-mib N] [--cache DIR [--batch N [--max-new N | --max-functions N]]]");
+    auto start = std::chrono::steady_clock::now();
+    Options options;
+    bool hasLimit = false;
+    for (int i = 5; !verify && i < argc; i += 2) {
+      StringRef flag(argv[i]);
+      if (flag == "--cache" && options.cache.empty() && *argv[i+1])
+        options.cache = argv[i+1];
+      else if (flag == "--batch" && !options.cache.empty() && !options.batch)
+        options.batch = positiveDecimal(argv[i+1]);
+      else if (flag == "--max-new" && options.batch && !options.maxNew && !options.maxFunctions)
+        options.maxNew = positiveDecimal(argv[i+1]);
+      else if (flag == "--max-functions" && options.batch && !options.maxNew && !options.maxFunctions)
+        options.maxFunctions = positiveDecimal(argv[i+1]);
+      else if (flag == "--memory-mib" && !hasLimit) {
+        options.budget.limitKiB = uint64_t(positiveDecimal(argv[i+1])) * 1024;
+        hasLimit = true;
+      } else fail("invalid translation options");
+    }
+    options.budget.check("start", 8192);
+#ifdef LIFT_PRIVATE_INSTALL
+    checkInstall();
+#endif
+    auto guest = readInput(argv[1], 1ull << 30);
+    auto map = readInput(argv[2], 3u << 20);
+    options.budget.check("parse", (guest->getBufferSize() + map->getBufferSize() + 1023) / 1024);
+    auto image = parse(guest->getBuffer(), map->getBuffer(), options.budget);
+    if (verify) {
+      const auto triple = targetTriple(argv[3]);
+      if (prefix) {
+        auto n = positiveDecimal(argv[6]);
+        if (n > image.units.size()) fail("invalid checkpoint size");
+        auto &last = image.units[n - 1];
+        image.blocks.resize(last.first + last.count);
+        image.units.resize(n);
+      }
+      orderForPublication(image);
+      verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), triple.getArch() == Triple::aarch64, image);
+      return 0;
+    }
+    Progress progress;
+    auto report = [&] {
+      errs() << "hits=" << progress.hits << " built=" << progress.built
+             << " pending=" << image.units.size() - progress.published << "\n";
+      auto elapsed = std::chrono::steady_clock::now() - start;
+      errs() << "target=" << argv[3] << " guest=" << image.guestHash
+             << " translator=" << LIFT_BUILD << " workers=1 elapsed_ms="
+             << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
+             << " self_peak_kib=" << peakKiB(RUSAGE_SELF)
+             << " linker_peak_kib=" << peakKiB(RUSAGE_CHILDREN) << "\n";
+    };
+    try {
+      translate(image, argv[3], argv[4], options, progress);
+    } catch (...) {
+      report();
+      throw;
+    }
+    report();
+    return 0;
+  } catch (const std::exception &e) {
+    errs() << "lift-tool: " << e.what() << "\n";
+    return 1;
+  }
+}

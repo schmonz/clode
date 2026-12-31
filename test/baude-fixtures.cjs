@@ -62,9 +62,12 @@ const FIXTURES = {
   'liftguest-static': { src: 'liftguest.c', args: [...C, '-pthread', '-no-pie', '-Wl,--build-id=sha1', '-Wl,-Ttext-segment=0x400000', '-Wl,--section-start=.liftchange=0x700000'] },
   'liftguest-high-static': { src: 'liftguest.c', args: [...C, '-pthread', '-no-pie', '-Wl,--build-id=sha1', '-Wl,-Ttext-segment=0x30000000', '-Wl,--section-start=.liftchange=0x30300000'] },
   'dnanon-static': { src: 'dnanon.c', args: C }, // patch 0037: direct-memory anonymous DONTNEED
+  'faultflags-static': { src: 'faultflags.c', args: C }, // patch 0068
+  'incflags-static': { src: 'incflags.c', args: [...C, '-mno-red-zone'] }, // patch 0067
   'futexkill-static': { src: 'futexkill.c', args: [...C, '-pthread'] }, // patch 0057: futexes and killed children
   'bench-static': { src: 'bench.c', args: ['-static', '-O2'] },
   'jitstage-static': { src: 'jitstage.c', args: [...C, '-pthread', '-mno-red-zone'] },
+  'liftpartial-musl': { src: 'liftpartial.S', musl: true, args: ['-no-pie', '-Wl,--build-id=sha1'] },
   'hello-musl': { src: 'hello.S', musl: true },
   'hello-musl-longinterp': { src: 'hello.S', musl: true, interp: `/${'x'.repeat(400)}` },
   'logs-musl': { src: 'logs.S', musl: true },
@@ -82,7 +85,7 @@ function fixtureArgs(name, out, loader) {
   const src = path.join(DIR, f.src);
   if (!f.musl) return [...f.args, '-o', out, src];
   if (!loader) throw new Error(`fixture ${name} is linked against the musl loader (${LOADER_NAME}): pass its path`);
-  return ['-nostdlib', '-o', out, src, `-Wl,-dynamic-linker,${f.interp || `/lib/${LOADER_NAME}`}`,
+  return ['-nostdlib', ...(f.args || []), '-o', out, src, `-Wl,-dynamic-linker,${f.interp || `/lib/${LOADER_NAME}`}`,
     '-Wl,--no-as-needed', loader];
 }
 

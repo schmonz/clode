@@ -8,6 +8,7 @@
 // script keeps only the esbuild half that scripts/build-sea.mjs used to do first.
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
@@ -30,7 +31,9 @@ const TOOLCHAIN = toolchainDir(REPO);
 // platform-specific define beyond the repo VERSION) — it is keyed by NOTHING,
 // so it gets its own unkeyed home, distinct from the (platform-keyed) toolchain
 // that built it and from any (artifact-named) shippable output.
-const OUT = path.join(REPO, 'build', 'bundle');
+const privateLift = process.argv[2] === '--private-lift';
+const OUT = privateLift ? path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-private-lift-')), 'bundle')
+  : path.join(REPO, 'build', 'bundle');
 fs.mkdirSync(TOOLCHAIN, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -117,7 +120,7 @@ function ensureToolchain() {
     ? (fs.copyFileSync(lock, path.join(TOOLCHAIN, 'package-lock.json')), ['ci'])
     : ['install'];
   console.error(`toolchain: installing esbuild and postject into ${TOOLCHAIN}`);
-  runNpm([cmd[0], '--no-audit', '--no-fund', ...cmd.slice(1)], { stdio: 'inherit', cwd: TOOLCHAIN });
+  runNpm([cmd[0], '--no-audit', '--no-fund', ...cmd.slice(1)], { stdio: privateLift ? [0, 2, 2] : 'inherit', cwd: TOOLCHAIN });
   // An install that exited 0 and still left nothing loadable is a real failure, and
   // it must be named HERE — by the code that knows which directory it was trying to
   // fill and why — rather than by the loader forty lines on.
@@ -174,7 +177,8 @@ function esbuildBundle() {
   // quoted "0.1.0" esbuild expects. Passing it as a real object (not a CLI arg) means no shell
   // and nothing to strip the quotes, unlike a `--define:...="0.1.0"` command line.
   toolRequire('esbuild').buildSync({
-    entryPoints: [path.join(REPO, 'libexec', 'clode-main.cjs')],
+    entryPoints: [privateLift ? require.resolve('../tools/lift/private-main.cjs')
+      : path.join(REPO, 'libexec', 'clode-main.cjs')],
     bundle: true, platform: 'node', format: 'cjs', target: 'node24',
     define: {
       __CLODE_BUNDLE_VERSION__: JSON.stringify(repoVersion()),
@@ -204,11 +208,12 @@ function esbuildNaudeEntry() {
   return bundle;
 }
 
-const inputs = graph.bundleDigest(REPO, graph.bundleSources({ repo: REPO }));
+const inputs = privateLift ? null : graph.bundleDigest(REPO, graph.bundleSources({ repo: REPO }));
 ensureToolchain();
 stagePostject(path.join(TOOLCHAIN, 'node_modules', 'postject'), path.join(OUT, 'postject'));
 const bundle = esbuildBundle();
 console.error(`esbuild → ${bundle}`);
 const naudeEntryBundle = esbuildNaudeEntry();
 console.error(`esbuild → ${naudeEntryBundle}`);
-fs.writeFileSync(path.join(OUT, graph.BUNDLE_RECEIPT), graph.bundleReceipt(REPO, OUT, { before: inputs }));
+if (privateLift) console.log(OUT);
+else fs.writeFileSync(path.join(OUT, graph.BUNDLE_RECEIPT), graph.bundleReceipt(REPO, OUT, { before: inputs }));

@@ -33,6 +33,7 @@
 .Pp
 From a source checkout only:
 .Pp
+.Dl node scripts/stage0.mjs Cm lift Oo Fl -for Ar target Oc Fl -guest Ar file Fl -map Ar file Fl -build Ar dir Fl -work Ar dir Fl -out Ar file
 .Dl node scripts/stage0.mjs Cm bootstrap Oo Fl -target Ar platform-arch Oc Oo Fl -out Ar path Oc
 .Sh DESCRIPTION
 .Nm
@@ -396,13 +397,23 @@ The name states the command's epistemic status: it INFERS Anthropic's
 direction of travel from a changelog, is never authoritative, and never
 downloads anything.
 .Pp
+.Cm lift
+uses a trusted local guest, a tested numeric map and a matching translator
+build to export one experimental library from a source checkout.
+Use a private work directory to resume interrupted builds.
+The output file must be new.
+The target defaults to the host.
+Supported targets are linux-amd64, linux-arm64, netbsd-amd64 and netbsd-arm64.
+See
+.Pa tools/lift/README.md
+for checkout launch settings and release limitations.
+.Pp
 .Cm bootstrap
 builds
 .Nm
 ITSELF from a source checkout \(em the builder, not a Claude Code target \(em
-and is the one verb a downloaded
-.Nm
-does not have: asked to bootstrap, it says so and exits 2.
+and shares the checkout restriction with
+.Cm lift .
 It is release plumbing (the CI builder legs and the cross-blobulate guests run
 .Li "node scripts/stage0.mjs bootstrap" ) ,
 takes the same

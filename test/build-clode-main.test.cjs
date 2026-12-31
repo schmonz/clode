@@ -65,6 +65,20 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     assert.deepStrictEqual(names, graph.bundleSources({ repo: root }));
     assert.strictEqual(fs.readFileSync(path.join(path.dirname(OUT), graph.BUNDLE_RECEIPT), 'utf8'),
       graph.bundleReceipt(REPO, path.dirname(OUT)));
+    // An explicit private output must leave the normal pair and its receipt intact.
+    fs.cpSync(path.join(REPO, 'tools', 'lift'), path.join(root, 'tools', 'lift'), { recursive: true });
+    const privateDir = execFileSync(process.execPath,
+      [path.join(root, 'scripts', 'build-clode-main.mjs'), '--private-lift'],
+      { cwd: root, env: { ...process.env, TMPDIR: root, TMP: root, TEMP: root },
+        stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8' }).trim();
+    const privateMain = path.join(privateDir, 'clode-main.bundle.cjs');
+    assert.ok(!fs.existsSync(path.join(privateDir, graph.BUNDLE_RECEIPT)));
+    assert.notDeepStrictEqual(fs.readFileSync(privateMain), fs.readFileSync(declared));
+    for (const name of graph.bundleOutputNames()) {
+      if (name !== graph.BUNDLE_RECEIPT) assert.ok(fs.statSync(path.join(privateDir, name)).isFile(), name);
+    }
+    assert.strictEqual(select(privateMain), privateMain);
+    assert.strictEqual(select(), declared);
     const assembly = graph.stepById(graph.ROOT_ID).inputs(graph.defaultContext({ repo: root, env: {}, engine: 'fake' }));
     for (const name of graph.bundleOutputNames()) {
       assert.ok(assembly.includes(path.join(path.dirname(OUT), name)), name);
@@ -213,19 +227,20 @@ function reapedToolchain() {
 
 // ensureToolchain asks scripts/lib/esbuild-loads.cjs (a child node) whether esbuild loads; each test
 // states that answer through a toolRequire-shaped stub, so the decision under test is unchanged.
-function runEnsureToolchain({ toolchain, toolRequire, runNpm, stagePostject = () => {} }) {
+function runEnsureToolchain({ privateLift = false, toolchain, toolRequire, runNpm, stagePostject = () => {} }) {
   const esbuildLoads = (dir) => {
     assert.strictEqual(dir, toolchain, 'the probe must ask about the toolchain dir');
     try { toolRequire('esbuild').transformSync(''); return { ok: true }; }
     catch (e) { return { ok: false, why: e.message }; }
   };
-  const fn = new Function('fs', 'path', 'REPO', 'TOOLCHAIN', 'esbuildLoads', 'runNpm', 'console', 'stagePostject',
+  const fn = new Function('fs', 'path', 'REPO', 'TOOLCHAIN', 'esbuildLoads', 'runNpm', 'privateLift', 'console', 'stagePostject',
     `${extractFunction(buildMainSrc, 'ensureToolchain')}\nreturn ensureToolchain;`)(
-    fs, path, REPO, toolchain, esbuildLoads, runNpm, { error() {} }, stagePostject);
+    fs, path, REPO, toolchain, esbuildLoads, runNpm, privateLift, { error() {} }, stagePostject);
   return fn();
 }
 
-test('ensureToolchain reinstalls a toolchain whose esbuild cannot be loaded', () => {
+for (const privateLift of [false, true]) test(
+  `ensureToolchain reinstalls a toolchain whose esbuild cannot be loaded (privateLift=${privateLift})`, () => {
   const dir = reapedToolchain();
   try {
     let installed = false;
@@ -236,13 +251,14 @@ test('ensureToolchain reinstalls a toolchain whose esbuild cannot be loaded', ()
       return { transformSync: () => ({ code: '' }), buildSync: () => {} };
     };
     runEnsureToolchain({
-      toolchain: dir,
+      privateLift, toolchain: dir,
       toolRequire,
       runNpm: (args, opts) => { calls.push({ args, opts }); installed = true; },
     });
     assert.strictEqual(calls.length, 1,
       'a toolchain whose esbuild does not load must be re-provisioned, not skipped because '
       + 'node_modules/.bin/esbuild happens to still be there');
+    assert.deepStrictEqual(calls[0].opts.stdio, privateLift ? [0, 2, 2] : 'inherit');
     assert.strictEqual(calls[0].opts.cwd, dir, 'the install must target the toolchain dir');
     assert.ok(calls[0].args.includes('ci') || calls[0].args.includes('install'),
       `expected an npm install command, got ${JSON.stringify(calls[0].args)}`);
