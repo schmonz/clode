@@ -1014,6 +1014,9 @@ const RETIRED_PATHS = new Set([
   'scripts/stage-provider.mjs',
   'scripts/text-differential.cjs',
   'scripts/tui-probe.mjs',
+  'scripts/elf-machine.cjs',
+  'scripts/macho-floor.cjs',
+  'scripts/sha256-field.sh',
   // Add newly retired paths here.
 ]);
 
@@ -1182,5 +1185,16 @@ test('each retired generator path fails in workflow YAML and its replacement pas
     const scan = file => scanPaths([{ rel: '.github/workflows/planted.yml', src: 'run: cat ' + file }]);
     assert.equal(scan(old).findings.length, 1, old);
     assert.deepEqual(scan(old.replace('scripts/', 'scripts/gen/')).findings, []);
+  }
+});
+
+test('script helpers must use their lib paths in actions and relative imports', () => {
+  for (const name of ['elf-machine.cjs', 'macho-floor.cjs', 'sha256-field.sh']) {
+    for (const [rel, prefix] of [['.github/actions/example/action.yml', 'run: cat scripts/'],
+      ['scripts/example.cjs', "require('./"]]) {
+      const scan = file => scanPaths([{ rel, src: prefix + file + (rel.endsWith('.cjs') ? "')" : '') }]);
+      assert.equal(scan(name).findings.length, 1, name);
+      assert.deepEqual(scan('lib/' + name).findings, []);
+    }
   }
 });

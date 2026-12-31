@@ -29,8 +29,6 @@ const pending = {
     every-carve.mjs fidelity-ledger.mjs fidelity-matrix-record.mjs fidelity-matrix.mjs
     guest-packages-check.mjs guest-pkg-closure.sh judge-gates.cjs netbsd-arm64-evidence.mjs
     renovate-health.mjs runner-labels.cjs suite-rows.cjs upstream-drift-check.mjs`,
-  lib: `
-    elf-machine.cjs macho-floor.cjs sha256-field.sh`,
   release: `
     build-templates-manifest.mjs floored-asset-name.cjs pin-refresh.cjs templates-drift.mjs
     trust-key.cjs upstream-release-notes.mjs`,
