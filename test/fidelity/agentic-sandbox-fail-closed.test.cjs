@@ -283,7 +283,7 @@ test('sandboxed Bash fails CLOSED under quaude: every call refused, nothing writ
     const okHostRestricted = !!noUserns && inside.length === 0 && blocked.every(Boolean);
     const okRefused = inside.length === 0 && verdict.refused.every(Boolean);
     if (!okSandboxed && !okHostRestricted && !okRefused) {
-      findings.push(`${c.name}: neither sandboxed nor failed closed: markers=${JSON.stringify(markers)} verdict=${JSON.stringify(verdict)} blocked=${JSON.stringify(blocked)} rc ${r.status} ${r.stderr.slice(0, 300)}`);
+      findings.push(`${c.name}: neither sandboxed nor failed closed: markers=${JSON.stringify(markers)} verdict=${JSON.stringify(verdict)} blocked=${JSON.stringify(blocked)} m1=${JSON.stringify(toolResult(mock, M1.id))} rc ${r.status} ${r.stderr.slice(0, 300)}`);
     }
   }
   await sandboxOff(q, findings);
