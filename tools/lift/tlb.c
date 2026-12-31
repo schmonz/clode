@@ -302,3 +302,47 @@ H float nearbyintf(float x) {
   return v.f;
 #endif
 }
+
+H double floor(double x) {
+#if defined(__aarch64__)
+  double r;
+  __asm__("frintm %d0, %d1" : "=w"(r) : "w"(x));
+  return r;
+#else
+  double t = trunc(x);
+  return t > x ? t - 1.0 : t;
+#endif
+}
+
+H float floorf(float x) {
+#if defined(__aarch64__)
+  float r;
+  __asm__("frintm %s0, %s1" : "=w"(r) : "w"(x));
+  return r;
+#else
+  float t = truncf(x);
+  return t > x ? t - 1.0f : t;
+#endif
+}
+
+H double ceil(double x) {
+#if defined(__aarch64__)
+  double r;
+  __asm__("frintp %d0, %d1" : "=w"(r) : "w"(x));
+  return r;
+#else
+  double t = trunc(x);
+  return t < x ? t + 1.0 : t;
+#endif
+}
+
+H float ceilf(float x) {
+#if defined(__aarch64__)
+  float r;
+  __asm__("frintp %s0, %s1" : "=w"(r) : "w"(x));
+  return r;
+#else
+  float t = truncf(x);
+  return t < x ? t + 1.0f : t;
+#endif
+}

@@ -136,8 +136,8 @@ static bool shouldBounce(const remill::Instruction &inst) {
            "CMPXCHG16B", "CMPXCHG8B", "PUSHF", "POPF",
            "IN_", "OUT_", "INSB", "INSW", "INSD", "INSQ",
            "OUTSB", "OUTSW", "OUTSD", "OUTSQ",
-           "MOVSB", "MOVSW", "MOVSD_", "MOVSQ",
-           "CMPSB", "CMPSW", "CMPSD_", "CMPSQ",
+           "MOVSB", "MOVSW", "MOVSQ",
+           "CMPSB", "CMPSW", "CMPSQ",
            "SCASB", "SCASW", "SCASD", "SCASQ",
            "LODSB", "LODSW", "LODSD", "LODSQ",
            "STOSB", "STOSW", "STOSD", "STOSQ",
@@ -149,6 +149,9 @@ static bool shouldBounce(const remill::Instruction &inst) {
            "WRGSBASE", "RDGSBASE", "LAHF", "SAHF", "LDMXCSR", "STMXCSR"}) {
     if (n.starts_with(p)) return true;
   }
+  // String MOVSD/CMPSD (not SSE2 MOVSD_XMM / CMPSD_XMM).
+  if ((n.starts_with("MOVSD_") || n.starts_with("CMPSD_")) && !n.contains("XMM"))
+    return true;
   if (n.starts_with("PALIGNR") && !inst.bytes.empty() &&
       uint8_t(inst.bytes.back()) > 15)
     return true;
@@ -870,6 +873,8 @@ class TlbLifter {
           }
         }
         if (!ok) {
+          ++bouncedInsns;
+          bouncedNames[inst.function.empty() ? "undecoded" : inst.function]++;
           while (!b->empty()) {
             auto &x = b->back();
             x.replaceAllUsesWith(PoisonValue::get(x.getType()));
@@ -878,6 +883,7 @@ class TlbLifter {
           leaveAt(b, pc);
           continue;
         }
+        ++liftedInsns;
         auto nextPc = [&](BasicBlock *q) {
           return remill::LoadNextProgramCounter(q, *intr);
         };
@@ -1374,6 +1380,9 @@ class TlbLifter {
   StringRef fileBytes;
   const std::vector<std::tuple<uint64_t, uint64_t, uint64_t>> &segs;
   bool arm;
+ public:
+  size_t liftedInsns = 0, bouncedInsns = 0;
+  std::map<std::string, size_t> bouncedNames;
 };
 
 }  // namespace
@@ -1532,5 +1541,11 @@ TlbEmitter makeTlbEmitter(LLVMContext &ctx, StringRef fileBytes,
     if (arm) lowerAtomicsArm64Dmb(dest);
     auditTlb(dest);
     if (verifyModule(dest, &errs())) fail("invalid post-opt TLB IR");
+    if (getenv("LIFT_TLB_STATS")) {
+      errs() << fnName << " lifted=" << lifter.liftedInsns
+             << " bounced=" << lifter.bouncedInsns;
+      for (auto &[k, v] : lifter.bouncedNames) errs() << " " << k << ":" << v;
+      errs() << "\n";
+    }
   };
 }
