@@ -640,7 +640,7 @@ jobs:
   # compares the manifest's recipe (stamped by 4f86738) against the recipe baked
   # into the running clode (__CLODE_BAKED_ENGINE_RECIPE__) and REFUSES a mismatched
   # pack at fetch. Missing on either side is reported as "cannot check", never
-  # treated as a match. See test/clode-templates.test.cjs.
+  # treated as a match. See test/build/clode-templates.test.cjs.
   #
   # And the drift check itself moved to release.yml, where "we are about to publish
   # templates that do not match this tree" IS a fault.
@@ -970,8 +970,8 @@ jobs:
           CLODE_BOOTSTRAP_ONLINE=1 node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/bootstrap-online.jsonl" \
-            test/bootstrap-engine-online.test.cjs 2>&1 | tee bootstrap-online.out
-      # AND THE BUILD'S OWN UNPACKER RUNS ON IT. test/unpack-build-host.test.cjs takes the released engine from the
+            test/build/bootstrap-engine-online.test.cjs 2>&1 | tee bootstrap-online.out
+      # AND THE BUILD'S OWN UNPACKER RUNS ON IT. test/build/unpack-build-host.test.cjs takes the released engine from the
       # resolver's cache, which no job had: its real-engine row was skipped in every one of them (skipped-everywhere,
       # 2026-12-27), leaving only the stand-in's. A CLODE_NODE that is not there keeps the resolver from finding another.
       - name: The build's archive extraction runs on the pinned release's engine
@@ -985,7 +985,7 @@ jobs:
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/unpack-build-host.jsonl" \
-            test/unpack-build-host.test.cjs
+            test/build/unpack-build-host.test.cjs
       # THE CELLS this job drives (test/build-gates/tool-coverage-gates.test.cjs, CELL_JOBS): every test that runs a
       # claimed driver's control PASSED above, on this engine, as test/cell-reporter.mjs recorded it. A skip, a failure or
       # a test that never ran means the tool x mode cell ran nowhere, and this step names it (observability plan Task 1).
@@ -1483,7 +1483,7 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/pty-build.jsonl" \
-              test/quaude-build.test.cjs \
+              test/build/quaude-build.test.cjs \
               test/e2e/e2e-tui-tjs.test.cjs \
               test/e2e/e2e-ctrlz-tui.test.cjs \
               test/fidelity/interactive-render-diff.test.cjs \
@@ -2115,7 +2115,7 @@ jobs:
       # the rest of the provider-lookup machinery relies on).
       #
       # NOTE FOR PHASE 3: `--target linux-x64` is today's invocation string (matches
-      # test/clode-target-build.test.cjs, test/clode-manifest-fetch.test.cjs et al.) — if
+      # test/build/clode-target-build.test.cjs, test/build/clode-manifest-fetch.test.cjs et al.) — if
       # phase 3's target-naming work renames it (e.g. to a fully-dashed canonical
       # `linux-amd64`), that is ONE LINE of churn here, not a rewrite.
       # Independent of the local-tools turns above: a red turn must not hide the graph oracle

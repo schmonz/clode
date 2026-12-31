@@ -28,7 +28,7 @@
 // string in this corpus.)
 
 // Claude Code's runtime deps (deps/claude/package.json) — NOT clode's own;
-// clode has none (test/clode-self-deps.test.cjs). Resolved via an explicit
+// clode has none (test/build/clode-self-deps.test.cjs). Resolved via an explicit
 // path (not a bare require(pkg), which would walk up from test/ and never
 // find node_modules — deps/claude is not an ancestor of test/) the same way
 // oracle-models.cjs's DEPS constant does.

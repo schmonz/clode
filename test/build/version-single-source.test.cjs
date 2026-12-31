@@ -12,9 +12,9 @@
 // we assert. Same destination, one fact, enforced.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
 
 // PURE: every finding is derived from the four inputs, never re-read from disk.

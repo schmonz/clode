@@ -18,7 +18,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const attest = require('../libexec/clode-attest.cjs');
+const attest = require('../../libexec/clode-attest.cjs');
 
 // ---------------------------------------------------------------- the carve --
 
@@ -141,7 +141,7 @@ test('report: notes are printed before the verdict and cannot change it', () => 
 // ------------------------------------------------------- the gate that greps --
 
 test('attestTarget: ok ONLY when the process exits 0 AND prints the verdict', async () => {
-  const { attestTarget } = require('../libexec/clode-build.cjs');
+  const { attestTarget } = require('../../libexec/clode-build.cjs');
   const run = (out, status = 0) => () => Promise.resolve({ status, stdout: out, stderr: '' });
   const args = { env: {}, cwd: '.', timeout: 1000 };
 
@@ -161,7 +161,7 @@ test('attestTarget: ok ONLY when the process exits 0 AND prints the verdict', as
 });
 
 test('attestTarget asks for the CANONICAL flag spelling', async () => {
-  const { attestTarget } = require('../libexec/clode-build.cjs');
+  const { attestTarget } = require('../../libexec/clode-build.cjs');
   let seen = null;
   await attestTarget('/bin/x', {
     env: {}, cwd: '.', timeout: 1000,
@@ -177,7 +177,7 @@ test('attestTarget asks for the CANONICAL flag spelling', async () => {
 // match — a hard check turned no-op while every build reports success. Nothing anywhere in
 // the tree may still mention the retired flag or its old output prefix.
 test('nothing in the tree still mentions --quaude-attest or the quaude-attest: prefix', () => {
-  const REPO = path.resolve(__dirname, '..');
+  const REPO = path.resolve(__dirname, '../..');
   const offenders = [];
   // The tree is what git TRACKS: `git ls-files`, nothing else. It used to walk the filesystem
   // with a hand-kept SKIP_DIRS list, so every git-ignored directory it did not name (a stale
@@ -196,8 +196,8 @@ test('nothing in the tree still mentions --quaude-attest or the quaude-attest: p
   // exactly the failure this sweep exists to catch, and gates live in test/ too.
   const ALLOWED = new Map([
     ['BACKLOG.md', 'history: records what the flag used to be called'],
-    ['test/clode-attest.test.cjs', 'this sweep names the retired string on purpose'],
-    ['test/quaude-build.test.cjs', 'proves a real quaude no longer answers the retired flag'],
+    ['test/build/clode-attest.test.cjs', 'this sweep names the retired string on purpose'],
+    ['test/build/quaude-build.test.cjs', 'proves a real quaude no longer answers the retired flag'],
     ['test/runtimes/node/naude-entry.test.cjs', 'proves a naude passes the retired flag through instead of attesting'],
   ]);
   // git prints POSIX separators on every platform, so the forward-slash ALLOWED keys match on

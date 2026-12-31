@@ -54,7 +54,7 @@ function seedProvider(dir) {
   for (const c of ['rg-walk.cjs', 'rg-types.cjs', 'rg-entry.cjs', 'path-lookup.cjs', 'version-compare.cjs']) fs.copyFileSync(path.join(LIBEXEC, c), path.join(stageDir, c));
   fs.writeFileSync(path.join(stageDir, '.extractor-sig'),
     // The stored sig is the extractor's signature COMPOSED WITH the provider's platform:
-    // a version alone never determined the carve (see test/extract-cache-key.test.cjs).
+    // a version alone never determined the carve (see test/build/extract-cache-key.test.cjs).
     // Seeding the bare sigOf() here made this a cache MISS, and the fixture then tried to
     // really extract its bogus provider bytes.
     // extractorSigOf, not a hand-rolled sigOf of one file: the staged artifact is shaped
@@ -107,8 +107,8 @@ function fakeSmokeTarget(opts) {
 // merely returns status 0 no longer satisfies the build — and rightly so: a naude used to
 // ship with no self-verification of any kind. This stub behaves like a WORKING target
 // (exit 0 + the real verdict line); the gate's ability to REJECT is proved separately, by
-// the mutation tests in test/clode-attest.test.cjs, by the tampered-binary test in
-// test/quaude-build.test.cjs, and by the wiring test just below.
+// the mutation tests in test/build/clode-attest.test.cjs, by the tampered-binary test in
+// test/build/quaude-build.test.cjs, and by the wiring test just below.
 const { ATTEST_VERIFIED } = require('../../../libexec/clode-attest.cjs');
 const fakeAttestTarget = () => Promise.resolve({ ok: true, status: 0, stdout: `${ATTEST_VERIFIED}\n`, stderr: '' });
 

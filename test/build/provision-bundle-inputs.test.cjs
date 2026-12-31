@@ -21,12 +21,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const SH = path.join(REPO, 'scripts', 'provision-bundle-inputs.sh');
 
-// Same wall as test/bootstrap-engine.test.cjs: spawnSync('/bin/sh', ...) on win32 resolves
+// Same wall as test/build/bootstrap-engine.test.cjs: spawnSync('/bin/sh', ...) on win32 resolves
 // to <drive>:\bin\sh and ENOENTs. Windows uses only this script's `--plan`, by the sh that comes
-// with Git, and test/provision-bundle-inputs-npm.test.cjs drives that there too.
+// with Git, and test/build/provision-bundle-inputs-npm.test.cjs drives that there too.
 const WIN = process.platform === 'win32';
 
 function sh(args, env = {}) {
@@ -265,7 +265,7 @@ test('wget: a 404 is about the pin, and anything else is an outage', (t) => {
   // a PATH with everything the script runs, and no curl
   const bin = path.join(dir, 'nocurl');
   fs.mkdirSync(bin);
-  const { findTool } = require('../libexec/clode-hosttools.cjs');
+  const { findTool } = require('../../libexec/clode-hosttools.cjs');
   for (const tool of ['sh', 'awk', 'cat', 'cut', 'cmp', 'dirname', 'grep', 'gzip', 'head', 'mkdir', 'mktemp', 'mv', 'perl', 'rm', 'tar', 'tr', 'uname',
     'sha512sum', 'shasum', 'openssl']) {
     const at = findTool(tool);
@@ -479,8 +479,8 @@ test('each host gets the esbuild for its processor, by whatever name its uname h
 // own src/js/**, which is the one way this whole scheme can quietly stop working.
 test('the real pinned checkout can pin every package the gate derives from it', (t) => {
   if (WIN) return t.skip('POSIX sh: scripts/provision-bundle-inputs.sh pins the bundle inputs, and no Windows leg runs it');
-  const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
-  const { requiredPackages, ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
+  const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
+  const { requiredPackages, ESBUILD_PIN } = require('../../scripts/bundle-inputs-gate.cjs');
   const checkout = path.join(tjsVendorParentDir(), 'txiki.js');
   if (!fs.existsSync(path.join(checkout, 'pnpm-lock.yaml'))) {
     return t.skip(`no vendor checkout at ${checkout}, whose lockfile this row reads — run \`node scripts/build-tjs.cjs --source-only\` once`);

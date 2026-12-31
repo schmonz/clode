@@ -27,7 +27,7 @@
 // which is why it is a second, named rule and not a mode of the first.
 //
 // Require-free: it travels as rg-native.cjs's companion (bun-shim's, transitively) in every packaging, and the
-// clode builder bundles it. test/version-compare.test.cjs holds both rules to every caller's real inputs.
+// clode builder bundles it. test/build/version-compare.test.cjs holds both rules to every caller's real inputs.
 
 const RELEASE_RE = /^v?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 

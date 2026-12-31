@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { provision, REGISTRY } = require('../libexec/host-provision.cjs');
+const { provision, REGISTRY } = require('../../libexec/host-provision.cjs');
 
 function tmpDataDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'clode-hp-'));
@@ -142,7 +142,7 @@ test('there is no tar, gzip or unzip host-tool requirement', () => {
 // which is the shape this registry exists to replace: a `CLODE_ZSTD` pointed at anything
 // that exits 0 and echoes its input made the carve take the COMPRESSED FRAME as asset text
 // and ship a target that builds green and dies on its first turn.
-const hosttools = require('../libexec/clode-hosttools.cjs');
+const hosttools = require('../../libexec/clode-hosttools.cjs');
 const REAL_ZSTD = hosttools.findTool('zstd', { env: process.env });
 // The alias rows need a real zstd to point a differently-named link at; the pass-through
 // row needs a POSIX shell to write a fake decoder in.

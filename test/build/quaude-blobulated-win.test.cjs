@@ -16,12 +16,12 @@
 // machinery: this test is validating a DIFFERENT build output's shape, not
 // driving the ordinary built product. CLODE_QUAUDE_EXE stays its own gate.
 const test = require('node:test');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { freshHome } = require('./throwaway-home.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
+const { freshHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const { spawn, spawnSync } = require('node:child_process');
-const { startMockAnthropic } = require('./mock-anthropic-helper.cjs');
+const { startMockAnthropic } = require('../mock-anthropic-helper.cjs');
 
 function quaudeExe() { const p = process.env.CLODE_QUAUDE_EXE; return p && fs.existsSync(p) ? p : null; }
 
@@ -34,7 +34,7 @@ test('blobulated quaude.exe --clode-attest self-loads and verifies all members',
   if (!exe) { t.skip('no CLODE_QUAUDE_EXE'); return; }
   const r = spawnSync(exe, ['--clode-attest'], { encoding: 'utf8', timeout: 60000, env: { ...process.env, ...freshHome('quaude-win-attest-') } });
   assert.strictEqual(r.status, 0, `stderr:\n${r.stderr}`);
-  assert.ok(r.stdout.includes(require('../libexec/clode-attest.cjs').ATTEST_VERIFIED), `stdout:\n${r.stdout}`);
+  assert.ok(r.stdout.includes(require('../../libexec/clode-attest.cjs').ATTEST_VERIFIED), `stdout:\n${r.stdout}`);
 });
 
 test('blobulated quaude.exe -p prints PONG through the VFS module path', async (t) => {

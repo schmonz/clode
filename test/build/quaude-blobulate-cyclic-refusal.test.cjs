@@ -5,9 +5,9 @@
 // cyclicRequires (to size the spawn's declared total and to no-op when there are none).
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 
 // PURE: every check below is a presence/absence assertion against the two
 // already-read source files.

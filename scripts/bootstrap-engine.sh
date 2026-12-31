@@ -13,7 +13,7 @@
 # THE ONE RULE: `build-tjs.cjs` must never call this. It is the program being
 # bootstrapped, and a bootstrap its own target invokes cannot run on the cache miss it
 # exists for. The resolver lives outside it, in the CALLER. (Pinned by
-# test/bootstrap-engine.test.cjs, at both ends.)
+# test/build/bootstrap-engine.test.cjs, at both ends.)
 #
 # ACCEPTANCE IS THE FLOOR PROBE, NOT THE PIN. The cheap check — comparing the pack
 # manifest's recorded txiki pin against ours — is VACUOUS: scripts/templates-drift.mjs
@@ -38,7 +38,7 @@
 # published slice. This asks the pinned manifest whether <target> is in the pack; absent
 # means one loud line and exit 3, and that leg builds its FIRST engine under node exactly
 # once before the next release makes it self-hosting. Nothing is hand-maintained, so the
-# exception cannot rot and disappears by itself. test/bootstrap-engine.test.cjs pins the
+# exception cannot rot and disappears by itself. test/build/bootstrap-engine.test.cjs pins the
 # fallback set against the manifest so a hand-added exception, reached for to dodge a
 # real failure, goes red.
 #
@@ -59,7 +59,7 @@ set -eu
 REPO=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 MANIFEST=${CLODE_BOOTSTRAP_MANIFEST:-$REPO/scripts/bootstrap-engine.manifest.json}
 # The token scripts/engine-api-floor.cjs prints on success. Spelled here because sh
-# cannot require a CJS module; test/bootstrap-engine.test.cjs pins this literal against
+# cannot require a CJS module; test/build/bootstrap-engine.test.cjs pins this literal against
 # that module's OK_TOKEN, so the two cannot drift apart silently.
 OK_TOKEN='tjs-shim-ok'
 # The known-answer test for whichever sha256 tool this host has. Hashing is where this
@@ -82,7 +82,7 @@ usage() {
 
 # --- the pinned manifest ----------------------------------------------------
 # A targeted reader, not a JSON parser: the file is COMMITTED here and its shape is
-# pinned by test/bootstrap-engine.test.cjs, so two awk field-pulls are enough and buy
+# pinned by test/build/bootstrap-engine.test.cjs, so two awk field-pulls are enough and buy
 # us no jq dependency on a guest that has none.
 
 json_str() {  # $1 = a top-level string/number key
@@ -156,7 +156,7 @@ host_target() {
 
 # --- the cache root ---------------------------------------------------------
 # Mirrors libexec/clode-paths.cjs's clodeCacheDir precedence exactly (CLODE_CACHE >
-# CLODE_STATE_ROOT > XDG_CACHE_HOME > HOME). test/bootstrap-engine.test.cjs compares
+# CLODE_STATE_ROOT > XDG_CACHE_HOME > HOME). test/build/bootstrap-engine.test.cjs compares
 # this function's answer with that module's for every branch, so a fourth spelling of
 # XDG cannot appear here unnoticed.
 cache_root() {

@@ -24,15 +24,15 @@
 //   4. A staged split bundle wrote graph.json and no runnable file, which is the original
 //      defect. The stage must carry BOTH shapes.
 const test = require('node:test');
-const { throwawayHome } = require('./throwaway-home.cjs');
+const { throwawayHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
-const { graphRunnerSource, moduleWithMeta } = require('../libexec/extract-claude-js.cjs');
+const REPO = path.resolve(__dirname, '../..');
+const { graphRunnerSource, moduleWithMeta } = require('../../libexec/extract-claude-js.cjs');
 
 const ENTRY = '/$bunfs/root/cli';
 const HELPER = '/$bunfs/root/helper.js';
@@ -72,7 +72,7 @@ function runNode(f, dir) {
 // one — dark for no reason, and saying so in a way that read like an honest
 // unavailability. Any test that gates on the engine should ask the same question the
 // rest of the suite asks, or it is gating on something else.
-const { tjsPath } = require('./node-shim-helper.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
 const TJS = tjsPath();
 function tjsAvailable(t) {
   if (TJS && fs.existsSync(TJS)) return true;
@@ -304,7 +304,7 @@ test('the whole chain carries assets: extract -> minimise -> blobulate member', 
   // upstream's own "embedded text asset is missing or corrupt". The minimiser no longer names
   // those numbers: it DERIVES its kept set from LOADER_POLICY, the same declaration the carve's
   // referenced-but-unserved gate reads. So this link in the chain is now "the minimiser asks the
-  // policy", and the policy's agreement with bun-graph is pinned in test/make-min-provider.test.cjs.
+  // policy", and the policy's agreement with bun-graph is pinned in test/build/make-min-provider.test.cjs.
   assert.match(mm, /const KEEP = new Set\(Object\.keys\(LOADER_POLICY\)/,
     'the minimiser must derive its kept loaders from LOADER_POLICY, so a newly-served loader '
     + 'reaches it without a second edit — a provider that passes every check and builds a target '
@@ -391,7 +391,7 @@ for (const host of ['node', 'tjs']) {
 // ...and the bound itself, the property the sparc guest needs: no write ever carries more than one module's (or one
 // asset's) text, however many modules the graph has, so the peak stays the doc plus one module.
 test('GRAPH-WRITE-PIECEWISE: no piece written holds more than one module or asset', () => {
-  const x = require('../libexec/extract-claude-js.cjs');
+  const x = require('../../libexec/extract-claude-js.cjs');
   const big = (c) => c.repeat(4096);
   const doc = { format: 'clode-bun-graph-v1', prelude: '', entry: '/$bunfs/root/m0.js', order: [], sources: {}, assets: {} };
   for (let i = 0; i < 40; i++) { doc.order.push(`/$bunfs/root/m${i}.js`); doc.sources[`/$bunfs/root/m${i}.js`] = big(String.fromCharCode(97 + (i % 26))); }

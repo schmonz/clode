@@ -76,7 +76,7 @@ const C_ARCHIVE_FINISH_D = '<CMAKE_RANLIB> -D <TARGET>';
 // three cache entries no target ever reads -- which cmake reports as "Manually-specified
 // variables were not used by the project", i.e. a warning on every build of every leg that
 // gets this far. If a C++ archive ever appears in the vendored tree, the grep that finds
-// this comment is `CMAKE_C_ARCHIVE_`, and test/ar-determinism.test.cjs's reach guard is
+// this comment is `CMAKE_C_ARCHIVE_`, and test/build/ar-determinism.test.cjs's reach guard is
 // where the new case belongs.
 
 function arDeterminismOptedOut(env = process.env) {
@@ -271,7 +271,7 @@ function arDeterminismDecision({
 // NetBSD legs shipped non-reproducible archives and no log line anywhere was even wrong.
 //
 // PLAIN ASCII and a fixed `build-tjs: ar-determinism: ` prefix: asserted exactly in
-// test/ar-determinism.test.cjs, because CI logs get grepped for it and the Windows console
+// test/build/ar-determinism.test.cjs, because CI logs get grepped for it and the Windows console
 // mangles anything else.
 function describeArDeterminismDecision(decision) {
   const { state, ar, ranlib, source } = decision || {};

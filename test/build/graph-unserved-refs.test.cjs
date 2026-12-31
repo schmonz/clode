@@ -13,7 +13,7 @@
 // REFERENCES against the names it SERVES. This file is the proof that the check has teeth and
 // that its scoping rule — a loader is served, excluded by decision, or a finding — holds.
 //
-// TWO LAYERS, same doctrine as test/bun-graph.test.cjs:
+// TWO LAYERS, same doctrine as test/build/bun-graph.test.cjs:
 //   1. hermetic, on synthetic rows: the policy itself.
 //   2. real providers, gated: the scan is NOT VACUOUS on real bytes, and it is silent on
 //      the current shape while firing on the historical one.
@@ -24,10 +24,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const REPO = path.join(__dirname, '..');
-const ex = require('../libexec/extract-claude-js.cjs');
+const REPO = path.join(__dirname, '../..');
+const ex = require('../../libexec/extract-claude-js.cjs');
 const { graphReferences, unservedReferences, assertGraphServesWhatItReferences, LOADER_POLICY } = ex;
-const { loadGraphFull, loadGraphFromBytes } = require('../libexec/bun-graph.cjs');
+const { loadGraphFull, loadGraphFromBytes } = require('../../libexec/bun-graph.cjs');
 
 const B = '/$bunfs/root/';
 const row = (name, loader) => ({ name: B + name, loader });
@@ -174,13 +174,13 @@ function providers() {
   const found = [];
   const seen = new Set();
   const add = (p) => { if (p && fs.existsSync(p) && !seen.has(p)) { seen.add(p); found.push(p); } };
-  for (const p of require('./provider-resolve.cjs').providers(process.env)) add(p);
+  for (const p of require('../provider-resolve.cjs').providers(process.env)) add(p);
   try {
     add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
       { encoding: 'utf8' }).trim());
   } catch { /* none on this box; the skip message says so */ }
   try {
-    const { VERSIONS, providerBin } = require('./golden-shas-lib.cjs');
+    const { VERSIONS, providerBin } = require('../golden-shas-lib.cjs');
     for (const v of VERSIONS) add(providerBin(v));
   } catch { /* fixture lib unavailable */ }
   return found;

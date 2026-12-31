@@ -652,7 +652,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // finds the bundle's two pool-reset conditions by structure (`.test(`, matchAll) and REFUSES
   // (throws, naming the site) when one is not there exactly once, so an upstream rename is loud
   // instead of a test build that patched nothing. It is test-only (no product build reaches it,
-  // test/reset-patch.test.cjs guards that), but the sweep does not know test-only from
+  // test/build/reset-patch.test.cjs guards that), but the sweep does not know test-only from
   // shipped, and the refusal is real either way. It pushed uncontrolled to 29 against the
   // baseline of 28 and went red at authoring time; test/build-gates/reset-patch-gates.test.cjs
   // controls the refusal against the provider's own carve, which returned the count to 28.

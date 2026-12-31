@@ -60,10 +60,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const G = require('../scripts/build-graph.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const G = require('../../scripts/build-graph.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../..');
 const CI_DIR = '.github';
 const workflows = ['ci', 'release', 'naude-cross', 'suite', 'repro', 'pack']
   .map(name => `.github/workflows/${name}.yml`);

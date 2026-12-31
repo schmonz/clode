@@ -60,7 +60,7 @@
 //
 // PROVEN: node's own ESM linker instantiates and links every module this returns —
 // 1382/1382 on 2.1.243 and 6/6 on 2.1.241, same code, no version branches, with only
-// node builtins left as externals. See test/bun-graph.test.cjs.
+// node builtins left as externals. See test/build/bun-graph.test.cjs.
 //
 // PORTABILITY: Uint8Array, String.fromCharCode and integer maths only — no Buffer, no
 // npm, nothing exotic. `clode build` must work with Node ABSENT, so this has to run

@@ -14,7 +14,7 @@
 // prefixed. So build.sh, the resolver, build-tjs-boot.sh and everything they start see one engine.
 //
 // What it does NOT model: a binding the old engine lacks entirely beyond the two in the prelude.
-// test/bootstrap-engine-online.test.cjs runs the real published bytes for that.
+// test/build/bootstrap-engine-online.test.cjs runs the real published bytes for that.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');

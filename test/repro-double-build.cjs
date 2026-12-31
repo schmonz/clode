@@ -10,7 +10,7 @@
 // verdict. test/repro-verdicts.cjs is where those verdicts live; this file is how one is
 // EARNED.
 //
-// WHY THIS IS NOT test/ccache.test.cjs. That file already byte-compares 372 objects and the
+// WHY THIS IS NOT test/build/ccache.test.cjs. That file already byte-compares 372 objects and the
 // linked engine across three phases, and it is the stronger instrument for the question it
 // asks (did the CACHE mis-serve an object). It is also three engine builds, host-only, and
 // keyed to a real ccache install. The question HERE is different and weaker on purpose:

@@ -17,8 +17,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const R = require('../scripts/lib/reset-patch.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const R = require('../../scripts/lib/reset-patch.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 const MF_2_1_278 = 'var Og=10,gC=255,bC=256,vC=2048,Cf=16384;class Mf{stylePool;charPool;native=vs(qot);'
   + 'cells=new Int32Array(512);runs=new Int32Array(512);count=0;reordered=!1;graphemes=this.native.graphemes;'
@@ -171,7 +171,7 @@ test('the tally counts constructions and fresh, retried and stale segment() call
 // THE PATCH IS TEST-ONLY: no product build may reach it. Every file under libexec/ and
 // scripts/ (what `clode build` runs and blobulates) is read, and none but the module itself
 // may require or import it.
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const SELF = 'scripts/lib/reset-patch.cjs';
 const REACHES = /\brequire\s*\(\s*['"][^'"]*reset-patch(?:\.cjs)?['"]|\bfrom\s+['"][^'"]*reset-patch(?:\.cjs)?['"]|\bimport\s*\(\s*['"][^'"]*reset-patch(?:\.cjs)?['"]/;
 

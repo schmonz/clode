@@ -51,7 +51,7 @@
 // them either. That is not a style rule, it is the one thing standing between
 // this repo and `./build.sh` on a machine with no node.
 //
-// IT IS A GATE, NOT A COMMENT. test/build-graph.test.cjs plans the WHOLE graph
+// IT IS A GATE, NOT A COMMENT. test/build/build-graph.test.cjs plans the WHOLE graph
 // under tjs and compares it to the plan under node, count for count. Reintroduce
 // ESM here (or anywhere this reaches) and that goes red with the step named.
 // scripts/stage0.mjs is the cautionary sibling: 7 `import.meta` and 4 dynamic

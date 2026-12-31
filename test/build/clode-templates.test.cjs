@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { parseManifest, listTargets, resolveTarget, TemplatesError } = require('../libexec/clode-templates.cjs');
+const { parseManifest, listTargets, resolveTarget, TemplatesError } = require('../../libexec/clode-templates.cjs');
 
 const FIX = JSON.stringify({
   schema: 1,
@@ -40,7 +40,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { obtainEngine } = require('../libexec/clode-templates.cjs');
+const { obtainEngine } = require('../../libexec/clode-templates.cjs');
 
 test('obtainEngine: pin mismatch is refused', async () => {
   await assert.rejects(
@@ -151,10 +151,10 @@ test('a missing recipe on either side is "cannot check", not a silent pass', asy
 });
 
 test('the built clode bakes its engine recipe, as it bakes its tjs pin', () => {
-  const src = fs.readFileSync(path.resolve(__dirname, '../scripts/build-clode-main.mjs'), 'utf8');
+  const src = fs.readFileSync(path.resolve(__dirname, '../../scripts/build-clode-main.mjs'), 'utf8');
   assert.match(src, /__CLODE_BAKED_ENGINE_RECIPE__/,
     'a blobulated clode with no repo cannot compute its own recipe — it must be baked at build time');
-  const blobulate = fs.readFileSync(path.resolve(__dirname, '../libexec/clode-build.cjs'), 'utf8');
+  const blobulate = fs.readFileSync(path.resolve(__dirname, '../../libexec/clode-build.cjs'), 'utf8');
   assert.match(blobulate, /manifestRecipe: manifest\.recipe/, 'the manifest recipe must reach obtainEngine');
   assert.match(blobulate, /thisRecipe: thisEngineRecipe\(/, 'this clode\'s recipe must reach obtainEngine');
 });

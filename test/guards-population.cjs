@@ -139,7 +139,7 @@ const STANDALONE_ARTIFACT_SIGNALS = [
   // CLODE_DEPSCAN_ENGINE (phase 4b) joins CLODE_TJS/CLODE_PROVIDER_BIN for the same
   // reason: it NAMES a real built binary the test inspects, through a helper
   // (test/depscan-build.cjs) that does the reading on the caller's behalf. Without
-  // it, test/depscan-guard.test.cjs — a registered defineGuard guard that reads an
+  // it, test/build/depscan-guard.test.cjs — a registered defineGuard guard that reads an
   // engine it did not build — classified as "does not read an artifact", and the
   // FLOOR test below went red saying the classifier, not the file, was broken.
   /stageProviderCli|CLODE_PROVIDER_BIN|CLODE_TJS\b|CLODE_DEPSCAN_ENGINE\b/,
@@ -527,7 +527,7 @@ const GUARD_EXCLUSIONS = [
       + 'There is no fixed artifact to scan and no violation pattern to look for — the '
       + "subject is whether the last release's engine still RUNS HEAD's shim. The "
       + 'scanner-shaped half of this work (the resolver\'s structural rules) IS migrated, '
-      + 'as the bootstrap-resolver-shape guard in test/bootstrap-engine.test.cjs.',
+      + 'as the bootstrap-resolver-shape guard in test/build/bootstrap-engine.test.cjs.',
   },
   {
     file: 'guards-population.test.cjs',
@@ -866,7 +866,7 @@ const ESCAPE_BLIND_SPELLING = /\\\\[*+]["'[]/;
 function unsafeCliRunnerQuoteScans(src) {
   // Comments stripped FIRST and every signal checked against that: a file
   // merely MENTIONING cli.cjs in prose (e.g. "this runs Claude Code's
-  // cli.cjs, not clode's own code" — test/clode-self-deps.test.cjs, measured
+  // cli.cjs, not clode's own code" — test/build/clode-self-deps.test.cjs, measured
   // task-11) must not gate this detector in on that alone.
   const stripped = stripLineComments(src);
   if (!READS_CLI_RUNNER.test(stripped) || ALREADY_FIXED.test(stripped)) return [];
@@ -1181,7 +1181,7 @@ function namedProductionModules() {
 // returning a mask its caller acts on, not by throwing, so NONE of its 7 throw-sites has a
 // control — including assertNoRenamedFixedNames, which that file's own comment calls "THE
 // RATCHET" and records as having caught a shipped merge that renamed 336 property keys (it
-// IS exercised with a real assert.throws by test/scc-merge.test.cjs, it is simply not a
+// IS exercised with a real assert.throws by test/build/scc-merge.test.cjs, it is simply not a
 // defineGuard control). 21 of those 24 throw-sites remain uncontrolled.
 function controlledProductionModules() {
   const map = new Map();
@@ -1219,10 +1219,10 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // publisher's SHASUMS256.txt / .sha256 sidecar; the refuse half is a throw when the publisher lists no file for a
   // platform the pin carries. It is a developer's command run on a Renovate branch; it stops no build. What stops a
   // build on a stale checksum is each pin's own fetch-verify, already controlled (test/runtimes/node/clode-node.test.cjs,
-  // test/runtimes/tjs/cosmocc-pin.test.cjs, test/clode-rcodesign.test.cjs).
+  // test/runtimes/tjs/cosmocc-pin.test.cjs, test/build/clode-rcodesign.test.cjs).
   { file: 'scripts/pin-refresh.cjs',
     because: 'a developer command that rewrites a pin\'s checksums from the publisher\'s own; it gates no build, '
-      + 'and test/pin-refresh.test.cjs holds each refresher to its stubbed publisher' },
+      + 'and test/build/pin-refresh.test.cjs holds each refresher to its stubbed publisher' },
   // MEASURED 2026-11-26, both halves, before writing this entry: the verdict half is the regex that reads the quaude's
   // path out of `clode build`'s printed "run '…' to use it" and the uname/mktemp answer checks; the refuse half is
   // die()/fail() on a harness that cannot set up (no VM, no release asset, an untracked harness). It is a developer's
@@ -1271,7 +1271,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // 2026-12-19 (baude core, plan 1), three RUNTIME classifiers for the launcher, found gate-shaped by the sweep: each
   // reads a version string, a binary's section table or a route table and throws on an input it cannot place. None
   // runs in a build or judges an artifact clode ships: they decide how the launcher RUNS upstream on this machine, and
-  // are held by test/upstream-format.test.cjs, test/machine-code-policy.test.cjs and test/launcher/clode-launch.test.cjs.
+  // are held by test/build/upstream-format.test.cjs, test/machine-code-policy.test.cjs and test/launcher/clode-launch.test.cjs.
   { file: 'libexec/upstream-format.cjs',
     because: 'runtime classifier: tells JS-era from machine-code upstream by its container sections for the launcher, '
       + 'and throws on a binary it cannot place; it stops no build and ships nothing' },

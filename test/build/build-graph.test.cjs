@@ -17,12 +17,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { shTest, committedExecBit } = require('./posix-host.cjs');
-const { tjsPath } = require('./node-shim-helper.cjs');
-const G = require('../scripts/build-graph.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { shTest, committedExecBit } = require('../posix-host.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
+const G = require('../../scripts/build-graph.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 test('every step declares the required fields, with functions not literals', () => {
   const steps = G.steps();
@@ -153,7 +153,7 @@ test('a name the manifest does not know falls back to the native answer', () => 
 // red on the graph rather than on the build. Composed now, and pinned in both directions so
 // a future restatement cannot pass.
 test('the declared output name comes from resolveBuildOut, keyed on TARGET not host', () => {
-  const { resolveBuildOut } = require('../libexec/clode-build.cjs');
+  const { resolveBuildOut } = require('../../libexec/clode-build.cjs');
   for (const target of ['macos-arm64', 'linux-amd64', 'windows-amd64', 'windows-arm64']) {
     assert.strictEqual(G.defaultContext({ target }).out,
       resolveBuildOut({ target, self: true, hostPlatform: process.platform }),
@@ -194,7 +194,7 @@ test('engine.compile declares the engine where CLODE_TJS_OUT puts it', () => {
     '/some/engine');
 
   // And with neither, the platform-keyed default — unchanged.
-  const platformTag = require('../scripts/platform-tag.cjs');
+  const platformTag = require('../../scripts/platform-tag.cjs');
   assert.strictEqual(G.defaultContext({ env: {} }).engine, platformTag.tjsBin(REPO));
 });
 
@@ -410,7 +410,7 @@ guardTests(recipeCouplingGuard);
 // control-first contract test/guard.cjs imposes on the file scanners, applied to a runtime
 // refusal: a boundary check nobody has watched fire is not a check.
 
-const R = require('../scripts/build-runner.cjs');
+const R = require('../../scripts/build-runner.cjs');
 
 // The fixtures. Deliberately minimal steps, not real ones: a control's job is to contain
 // the ONE violation its rule claims to detect.
@@ -885,7 +885,7 @@ test('the run is appended to the durable timing record', () => {
     graph: [fixture({ id: 'x.timed', phase: 'engine', count: () => 3 })],
     only: 'x.timed', nowFn: () => (t += 9), traceLog: log, logFn: () => {},
   });
-  const runs = require('../libexec/build-trace.cjs').readRuns(log);
+  const runs = require('../../libexec/build-trace.cjs').readRuns(log);
   assert.strictEqual(runs.length, 1, 'one line per run');
   assert.deepStrictEqual(runs[0].steps, [{
     component: 'engine', name: 'x.timed', total: 3, done: 3, elapsedMs: 9, state: 'finished',
@@ -901,7 +901,7 @@ test('a failed run still records the steps that ran, and names the one that did 
   const fake = [fixture({ id: 'x.boom', run: () => { throw new Error('boom'); } })];
   assert.throws(() => R.runGraph({ graph: fake, only: 'x.boom', nowFn: () => 0, traceLog: log, logFn: () => {} }),
     /boom/);
-  const runs = require('../libexec/build-trace.cjs').readRuns(log);
+  const runs = require('../../libexec/build-trace.cjs').readRuns(log);
   assert.strictEqual(runs.length, 1);
   assert.strictEqual(runs[0].steps[0].state, 'failed');
 });
@@ -960,7 +960,7 @@ test('the provisioned toolchain is the directory the emitter resolves, not a cop
   const step = G.stepById('bundle.clode-main');
   assert.ok(typeof step.provisions === 'function', 'the bundle step declares no provisions');
   assert.deepStrictEqual(step.provisions(G.defaultContext()),
-    [require('../scripts/platform-tag.cjs').toolchainDir(REPO)]);
+    [require('../../scripts/platform-tag.cjs').toolchainDir(REPO)]);
   const emitter = fs.readFileSync(path.join(REPO, G.EMITTER_REL), 'utf8');
   assert.match(emitter, /toolchainDir\(/,
     `${G.EMITTER_REL} no longer resolves its toolchain through platform-tag.cjs's `
@@ -979,7 +979,7 @@ test('the provisioned toolchain is the directory the emitter resolves, not a cop
 // `nodeVersion`. Nothing here changes what the shim reports; the point is that the
 // disagreement becomes a red instead of a silence.
 test('the toolchain directory names the node major that RUNS the step, not the planner', () => {
-  const { platformTag } = require('../scripts/platform-tag.cjs');
+  const { platformTag } = require('../../scripts/platform-tag.cjs');
   const shimRel = 'libexec/node-shim/modules/process.cjs';
   const shimSrc = fs.readFileSync(path.join(REPO, shimRel), 'utf8');
   const m = shimSrc.match(/versions:\s*\{\s*node:\s*'([^']+)'/);
@@ -1009,7 +1009,7 @@ test('a step that exits 0 and writes nothing is recorded as FAILED, not finished
   assert.throws(
     () => R.runGraph({ graph: fake, only: 'x.liar', nowFn: () => 0, traceLog: log, logFn: () => {} }),
     /declared output.*did not appear/i);
-  const runs = require('../libexec/build-trace.cjs').readRuns(log);
+  const runs = require('../../libexec/build-trace.cjs').readRuns(log);
   assert.strictEqual(runs.length, 1);
   assert.strictEqual(runs[0].steps[0].state, 'failed',
     'the durable history disagreed with the build\'s own verdict — the next person to diff '

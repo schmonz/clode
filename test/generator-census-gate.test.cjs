@@ -23,7 +23,7 @@
 //
 // BLIND SPOTS, stated once:
 // (1) The unit is the FILE. A file with one censused generator and a second uncensused one passes: today that is
-//     test/bun-graph.test.cjs's pseudoText (xorshift filler whose only property is that it resists compression; its
+//     test/build/bun-graph.test.cjs's pseudoText (xorshift filler whose only property is that it resists compression; its
 //     test checks the frame size it reaches, which is that property measured).
 // (2) It checks that a census and a bias check are CALLED, not that they cover every generator in the file or that
 //     their shapes are the right ones (the author's claim, read in review; test/shape-census.cjs states the same).
@@ -59,7 +59,7 @@ const BIAS_RE = /\brngBias\s*\(/;
 
 const EXEMPT = [
   { file: 'test/guard.test.cjs', because: 'Math.random makes a throwaway guard name unique in the registry; it draws no input' },
-  { file: 'test/import-meta-graph.test.cjs', because: 'Math.random makes a scratch file name unique; the file\'s content is fixed' },
+  { file: 'test/build/import-meta-graph.test.cjs', because: 'Math.random makes a scratch file name unique; the file\'s content is fixed' },
   { file: 'test/shim/node-shim-crypto.test.cjs', because: 'the random API is the subject: bounds, call shapes and error classes compared with node, not a generator of inputs' },
   { file: 'test/shim/node-shim-zlib-sync.test.cjs', because: 'an LCG fills an incompressible payload so a compressor has something it cannot shrink; any bytes are the shape' },
   { file: 'test/baude-soak.test.cjs', because: 'randomBytes makes a process marker unique, so the hang test can find (and count) the stub\'s own grandchildren with ps; it draws no input' },

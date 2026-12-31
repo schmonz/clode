@@ -23,7 +23,7 @@ const { spawnCollect } = require('./spawn-collect.cjs');
 const REPO = path.resolve(__dirname, '..');
 const LOADER = path.join(REPO, 'libexec/node-shim/loader.cjs');
 // Claude Code's ext-deps (deps/claude/package.json) — NOT clode's own; clode
-// has none (test/clode-self-deps.test.cjs). Both models load cli.cjs, which
+// has none (test/build/clode-self-deps.test.cjs). Both models load cli.cjs, which
 // requires these.
 const DEPS = path.join(REPO, 'deps', 'claude', 'node_modules');
 

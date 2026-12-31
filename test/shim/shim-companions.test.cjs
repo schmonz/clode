@@ -44,7 +44,7 @@ const SITES = [
   'test/isolated-shim.cjs',
   'test/oracle-models.cjs',
   'test/e2e/e2e-fixture.test.cjs',
-  'test/graph-runner.test.cjs',
+  'test/build/graph-runner.test.cjs',
 ];
 
 // bun-shim.cjs's companions: every module it requires from its own directory

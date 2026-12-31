@@ -6,7 +6,7 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 // Why this exists: provider-gated tests are the largest dark surface in this suite —
 // 43 of 84 skips at the time this was written. They were dark for several DIFFERENT
 // reasons wearing the same clothes ("no provider"), and at least one file
-// (test/inspect.test.cjs) gated on a HARDCODED version, 2.1.183, that is neither
+// (test/build/inspect.test.cjs) gated on a HARDCODED version, 2.1.183, that is neither
 // present on any current box nor the version UPSTREAM_PIN names. A test pinned to an
 // artifact nobody has has not been skipping — it has been absent.
 //

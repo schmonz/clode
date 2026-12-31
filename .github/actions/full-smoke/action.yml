@@ -90,7 +90,7 @@ runs:
         # NOT fixable in resolveBuildOut: a native windows `--out` is returned
         # verbatim ON PURPOSE — the builder leg publishes an extensionless
         # clode-<ver>-windows-amd64 and attest looks for that exact name
-        # (test/clode-build-args.test.cjs records the release it broke).
+        # (test/build/clode-build-args.test.cjs records the release it broke).
         SMOKE="$RUNNER_TEMP/quaude-smoke"; [ "$RUNNER_OS" = "Windows" ] && SMOKE="$SMOKE.exe"
         CLODE_CLAUDE_BIN="$PROV" CLODE_CACHE="$RUNNER_TEMP/clode-cache" \
           ./"${{ inputs.asset }}" build --out "$SMOKE"

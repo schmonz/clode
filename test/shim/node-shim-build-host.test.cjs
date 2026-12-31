@@ -9,7 +9,7 @@
 //                                  in-process under the bootstrap engine (build.sh's `exec`)
 //   * libexec/graph-meta.js        what upstream-drift.yml's carve-probe and regexp census run
 //                                  on the bootstrap engine (CLODE_TJS = bootstrap-engine.sh)
-// The three engine phases need that checkout and live in test/build-host-stale-engine.test.cjs.
+// The three engine phases need that checkout and live in test/build/build-host-stale-engine.test.cjs.
 //
 // NOT measured here, because it does not run on the bootstrap engine: the root step's blobulate
 // (stage0 runs under node, and the template is the BUILT engine, held to the full floor by clode

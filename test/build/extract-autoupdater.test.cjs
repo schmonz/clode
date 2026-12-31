@@ -13,6 +13,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const fixtures = path.join(path.dirname(__dirname), 'fixtures', 'autoupdater');
 const {
   patchAutoupdater,
   patchNativeAutoupdater,
@@ -20,7 +21,7 @@ const {
   patchManualUpdate,
   patchUpdateHint,
   patchUpdateNotice,
-} = require('../libexec/extract-claude-js.cjs');
+} = require('../../libexec/extract-claude-js.cjs');
 
 // A synthetic diagnostics-builder return in the real 2.1.218 shape: the current
 // version is the SECOND field (`version:<id>`), the warnings array is `warnings:<id>`,
@@ -108,7 +109,7 @@ test('native autoupdater patch is fail-loud on a decoy-only body: no real standa
 
 test('native autoupdater patch applies to the real 2.1.179 fixture', () => {
   const fx = fs.readFileSync(
-    path.join(__dirname, 'fixtures/autoupdater/native-2.1.179.js'), 'latin1');
+    path.join(fixtures, 'native-2.1.179.js'), 'latin1');
   const [out, applied] = patchNativeAutoupdater(fx);
   assert.strictEqual(applied, true);
   assert.match(out, /__clodeCheckUpdate\("2\.1\.179"\)/);
@@ -171,7 +172,7 @@ test('pkg-manager autoupdater patch is fail-loud: no match -> unchanged, applied
 // `bun install -g @anthropic-ai/claude-code@99.0.0`.
 
 const LEGACY_2_1_241 = fs.readFileSync(
-  path.join(__dirname, 'fixtures/autoupdater/legacy-2.1.241.js'), 'latin1');
+  path.join(fixtures, 'legacy-2.1.241.js'), 'latin1');
 
 test('legacy autoupdater: the real 2.1.241 install dispatch is neutralized', () => {
   const [out, applied] = patchLegacyAutoupdater(LEGACY_2_1_241);
@@ -243,7 +244,7 @@ test('legacy autoupdater: the patched body is idempotent-safe (second pass is a 
 // and THEN spawned `bun install -g @anthropic-ai/claude-code@99.0.0`.
 
 const MANUAL_2_1_241 = fs.readFileSync(
-  path.join(__dirname, 'fixtures/autoupdater/manual-update-2.1.241.js'), 'latin1');
+  path.join(fixtures, 'manual-update-2.1.241.js'), 'latin1');
 
 test('manual update: the real 2.1.241 dispatch falls to upstream\'s own refusal', () => {
   const [out, applied] = patchManualUpdate(MANUAL_2_1_241);

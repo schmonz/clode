@@ -20,23 +20,23 @@
 // suites). Hermetic: CLODE_CACHE points into the fixture tmp dir; the repo's
 // own node_modules feeds the dep members (ensureDeps early-returns).
 const { test, before, after } = require('node:test');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { freshHome } = require('./throwaway-home.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
+const { freshHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { exeName } = require('./built-binary.cjs');
+const { exeName } = require('../built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
-const { tjsPath, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
-const { toolResultText, assertFailsOnMissingOutput } = require('../scripts/lib/tool-result.cjs');
-const { cacheKey } = require('../libexec/clode-resolve.cjs');
-const { providerPlatformOf } = require('../libexec/extract-claude-js.cjs');
-const { readManifest } = require('./quaude-archive.cjs');
-const { stateRoot } = require('./state-root-helper.cjs');
-const { liveRenderSkipReason } = require('./live-render-helper.cjs');
+const { tjsPath, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
+const { cacheKey } = require('../../libexec/clode-resolve.cjs');
+const { providerPlatformOf } = require('../../libexec/extract-claude-js.cjs');
+const { readManifest } = require('../quaude-archive.cjs');
+const { stateRoot } = require('../state-root-helper.cjs');
+const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 const VERSION = fs.readFileSync(path.join(REPO, 'VERSION'), 'utf8').replace(/\n+$/, '');
@@ -114,7 +114,7 @@ test('clode build blobulates a quaude and its internal PONG + attest smokes pass
   assert.ok(fs.statSync(QUAUDE).size > 30 * 1024 * 1024, 'blobulated binary implausibly small');
   // "would a spawn run it", the repo's one predicate: the execute bit on POSIX; on Windows, where node reports no
   // execute bit (mode 666), a regular file (ci 48015686641)
-  assert.ok(require('../libexec/path-lookup.cjs').isExecutableFile(QUAUDE), 'blobulated binary not executable');
+  assert.ok(require('../../libexec/path-lookup.cjs').isExecutableFile(QUAUDE), 'blobulated binary not executable');
 });
 
 test('attest golden: stable manifest fields + full member verification', async (t) => {
@@ -212,7 +212,7 @@ test('attest golden: stable manifest fields + full member verification', async (
   const bomLines = memberLines.filter((l) => l.includes(' bom: '));
   assert.strictEqual(bomLines.length, manifest.bom.length);
   assert.ok(bomLines.every((l) => l.startsWith('ok  ')), bomLines.join('\n'));
-  assert.strictEqual(lines.filter(Boolean).pop(), require('../libexec/clode-attest.cjs').ATTEST_VERIFIED);
+  assert.strictEqual(lines.filter(Boolean).pop(), require('../../libexec/clode-attest.cjs').ATTEST_VERIFIED);
 });
 
 // THE GATE MUST BE ABLE TO FAIL. `clode build` refuses to ship a target whose attest does
@@ -222,7 +222,7 @@ test('attest golden: stable manifest fields + full member verification', async (
 // not in slack) and require the binary to say so.
 test('the attest gate can fail: one flipped byte in a member -> VERIFICATION FAILED, exit 1', async (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  const { readTrailerIndex } = require('./quaude-archive.cjs');
+  const { readTrailerIndex } = require('../quaude-archive.cjs');
   const { index } = readTrailerIndex(QUAUDE);
   // bun-shim.cjs: a member every quaude has, small, and not the manifest (so the failure
   // is a MEMBER failure, not a manifest-parse crash that would exit for another reason).
@@ -234,7 +234,7 @@ test('the attest gate can fail: one flipped byte in a member -> VERIFICATION FAI
   fs.writeFileSync(tampered, bytes);
   fs.chmodSync(tampered, 0o755);
 
-  const { ATTEST_VERIFIED, ATTEST_FAILED } = require('../libexec/clode-attest.cjs');
+  const { ATTEST_VERIFIED, ATTEST_FAILED } = require('../../libexec/clode-attest.cjs');
   const r = await spawnCollect(tampered, ['--clode-attest'], { cwd: DIR, env: cleanEnv() }, { timeoutMs: 120000 });
   assert.notStrictEqual(r.status, 0, `a tampered quaude exited 0:\n${r.stdout}\n${r.stderr}`);
   assert.doesNotMatch(r.stdout, new RegExp(ATTEST_VERIFIED.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
@@ -243,7 +243,7 @@ test('the attest gate can fail: one flipped byte in a member -> VERIFICATION FAI
     `no failure reported:\n${r.stdout}\n${r.stderr}`);
 
   // ... and the SHARED gate helper the build uses must reject exactly this output.
-  const { attestTarget } = require('../libexec/clode-build.cjs');
+  const { attestTarget } = require('../../libexec/clode-build.cjs');
   const verdict = await attestTarget(tampered, {
     spawnRun: () => Promise.resolve(r), env: cleanEnv(), cwd: DIR, timeout: 1000,
   });
@@ -279,7 +279,7 @@ test('reserved namespace: --clode-attest short-circuits before the bundle sees a
   // mock is listening — a bundle boot would fail loudly or hang, not attest).
   const r = await runQuaude(['-p', 'say PONG', '--clode-attest'], cleanEnv(freshHome('quaude-build-home-')), 60000);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.ok(r.stdout.includes(require('../libexec/clode-attest.cjs').ATTEST_VERIFIED), r.stdout);
+  assert.ok(r.stdout.includes(require('../../libexec/clode-attest.cjs').ATTEST_VERIFIED), r.stdout);
   assert.doesNotMatch(r.stdout, /PONG/);
 });
 
@@ -297,7 +297,7 @@ test('RG-ARGV0: the quaude invoked as rg answers as rg, before its bundle or its
     const v = runAsRg(['--version'], o);
     assert.strictEqual(v.status, 0, `${label}: ${v.stderr}`);
     // the pinned native's rg first line, as the generated table holds it (rg-types-fresh keeps it native's)
-    assert.ok(v.stdout.startsWith(`${require('../libexec/rg-types.cjs').RG_TYPES_DATA.version.head}\n`), `${label}: ${v.stdout}`);
+    assert.ok(v.stdout.startsWith(`${require('../../libexec/rg-types.cjs').RG_TYPES_DATA.version.head}\n`), `${label}: ${v.stdout}`);
     const c = runAsRg(['-c', 'needle', '-'], { ...o, input: 'a needle\nb\nneedle c\n' });
     assert.deepStrictEqual([c.status, c.stdout], [0, '2\n'], `${label}: ${c.stderr}`);
   }
@@ -385,7 +385,7 @@ test('quaude remote-control: the headless subcommand runs, and runs clean', asyn
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-rc-home-'));
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
     hasCompletedOnboarding: true,
-    projects: { [require('../scripts/trust-key.cjs').trustKey(DIR)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+    projects: { [require('../../scripts/trust-key.cjs').trustKey(DIR)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
   }));
   const r = await runQuaude(['remote-control'],
     { ...cleanEnv(), HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLODE_SHIM_TRACE: '1' }, 30000);
@@ -420,8 +420,8 @@ test('TUI paint smoke under the blobulated quaude (CLODE_LIVE_RENDER-gated)', as
   if (SKIP) { t.skip(SKIP); return; }
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { t.skip(liveRenderSkip); return; }
-  const { sandbox } = require('./e2e.cjs');
-  const { seedClaudeProfile, captureBoot } = require('./e2e-pty.cjs');
+  const { sandbox } = require('../e2e.cjs');
+  const { seedClaudeProfile, captureBoot } = require('../e2e-pty.cjs');
   const sbx = sandbox(t);
   seedClaudeProfile(sbx.home, { cwd: REPO });
   // The boot frame once its paint has settled, not the screen at a fixed 12 s (a window a loaded
@@ -442,7 +442,7 @@ test('TUI paint smoke under the blobulated quaude (CLODE_LIVE_RENDER-gated)', as
 // xterm-color too, 33 wide-colour codes and all.
 const wideColorCodes = (s) => (s.match(/\x1b\[[0-9;:]*m/g) || []).filter((q) => /(?:\[|;)[345]8[;:][25][;:]/.test(q));
 function captureRaw(cmd, env, term) {
-  const { loadPty } = require('./node-shim-tty-helper.cjs');
+  const { loadPty } = require('../node-shim-tty-helper.cjs');
   const pty = loadPty();
   return new Promise((resolve) => {
     // `stty -opost` first: the program's own bytes, not the pty's ONLCR rewrite of them. With output processing on,
@@ -482,17 +482,17 @@ function nativeForPicker() {
   if (process.platform === 'win32') return (NATIVE_FOR_PICKER = { skip: 'raw pty bytes are N/A on Windows ConPTY' });
   const want = versionOf(QUAUDE);
   const tried = [];
-  for (const c of require('./provider-resolve.cjs').nativeCandidates()) {
+  for (const c of require('../provider-resolve.cjs').nativeCandidates()) {
     // "did not run" is a file this host cannot run; a claude that started and failed says how, and is no skip below
     let v = null, why = 'did not run';
-    try { v = require('../scripts/lib/native-oracle.cjs').nativeVersion(c); } catch (e) { if (!e.cannotRun) why = e.message; }
+    try { v = require('../../scripts/lib/native-oracle.cjs').nativeVersion(c); } catch (e) { if (!e.cannotRun) why = e.message; }
     tried.push(`${c}: ${v || why}`);
     if (v && v === want) return (NATIVE_FOR_PICKER = c);
   }
   assert.fail(`no native that runs here at quaude's version (${want}) to compare the picker against:\n${tried.join('\n')}`);
 }
 async function themePicker(t, cmd, term, extra) {
-  const { sandbox } = require('./e2e.cjs');
+  const { sandbox } = require('../e2e.cjs');
   const sbx = sandbox(t);
   const env = { ...sbx.env, TERM_PROGRAM: 'Apple_Terminal', LANG: 'en_US.UTF-8', CLODE_TTY_MOUSE: '1', CLODE_TTY_FOCUS: '1', ...extra };
   // PRECONDITION: the onboarding preflight answered within its own 1000 ms grace. The bundle fetches the API and OAuth
@@ -514,7 +514,7 @@ async function themePicker(t, cmd, term, extra) {
 
 test('theme picker under TERM=xterm-color: quaude draws no 256-colour or 24-bit code, native\'s colours mapped to the 16', async (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  const { sgr16Rewriter } = require('../libexec/unicode-text.cjs');
+  const { sgr16Rewriter } = require('../../libexec/unicode-text.cjs');
   const nat = nativeForPicker();
   if (nat.skip) { t.skip(nat.skip); return; }
   const native = await themePicker(t, nat, 'xterm-color');

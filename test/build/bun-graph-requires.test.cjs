@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { requiresOf, classifyRequires } = require('../libexec/bun-graph-plan.cjs');
+const { requiresOf, classifyRequires } = require('../../libexec/bun-graph-plan.cjs');
 
 test('requiresOf: both quote styles, deduped, in-graph targets only', () => {
   const inGraph = (s) => s === '/g/b.js';

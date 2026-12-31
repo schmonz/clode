@@ -102,7 +102,7 @@ test('build-tjs: an old cmake (<3.23) does not silently skip the protection — 
 });
 
 // The gate is the one version order (libexec/version-compare.cjs) against a named floor; the arithmetic is
-// that module's, held by test/version-compare.test.cjs. Here: build-tjs asks it, at >= 0, for the cmake it ran.
+// that module's, held by test/build/version-compare.test.cjs. Here: build-tjs asks it, at >= 0, for the cmake it ran.
 test('build-tjs: the cmake gate is compareVersions(<cmake --version>, 3.23) >= 0', () => {
   assert.match(buildTjsSrc, /const CMAKE_IGNORE_PREFIX_PATH_SINCE = '3\.23';/);
   assert.match(buildTjsSrc, /compareVersions\(cmakeVerMatch\[0\], CMAKE_IGNORE_PREFIX_PATH_SINCE\) >= 0/);
@@ -205,7 +205,7 @@ test('build-tjs: dependency check FAILS loudly (throws) naming the library and p
 //     impossible rather than merely tested: depscan reads the file, so there
 //     is no tool output with a header line in it to mistake for a dependency.
 //     The first one is live logic and is still exercised, in
-//     test/depscan-guard.test.cjs ("does NOT flag /usr/lib or a bare SONAME",
+//     test/build/depscan-guard.test.cjs ("does NOT flag /usr/lib or a bare SONAME",
 //     which includes /lib64/ld-linux-x86-64.so.2 explicitly).
 // DO NOT "simplify" this back into an allowlist — that regresses the first.
 test('build-tjs: dependency check uses a DENYLIST of package-manager roots, not an allowlist', () => {
@@ -479,8 +479,8 @@ test('local engine (if built): dynamic deps contain no package-manager paths', (
   // verifier, and a failure there throws. That is correct twice over. First,
   // an engine we cannot inspect is unverified, and a skip would say
   // "verified" by omission — the whole defect this phase deletes. Second, it
-  // adds NO new requirement to the suite: test/depscan.test.cjs and
-  // test/depscan-agreement.test.cjs already build depscan unconditionally, so
+  // adds NO new requirement to the suite: test/build/depscan.test.cjs and
+  // test/build/depscan-agreement.test.cjs already build depscan unconditionally, so
   // a host without cc/cmake cannot run this suite at all, with or without a
   // local engine. The remaining skips here are about the ENGINE being absent,
   // which is a real precondition, and they still say so.

@@ -194,13 +194,13 @@ test('buildProduct names the file as this host spawns it, and exeName adds .exe 
 // and no test turns a failed build into a skip.
 const BUILDS_ITSELF = {
   'test/built-binary.cjs': 'buildProduct itself',
-  'test/quaude-build.test.cjs': 'judges the build: asserts its status and output; names the file with exeName',
-  'test/quaude-naude-updateguard.test.cjs': 'asserts both builds\' status; names the files with exeName',
+  'test/build/quaude-build.test.cjs': 'judges the build: asserts its status and output; names the file with exeName',
+  'test/build/quaude-naude-updateguard.test.cjs': 'asserts both builds\' status; names the files with exeName',
   'test/e2e/clode-native.test.cjs': 'judges `clode bootstrap` and the builds the native clode runs; names the files with exeName',
-  'test/quaude-cross-blobulate.test.cjs': 'judges a cross bootstrap, named .exe, which nothing spawns',
+  'test/build/quaude-cross-blobulate.test.cjs': 'judges a cross bootstrap, named .exe, which nothing spawns',
   'test/runtimes/node/naude-cross-build.test.cjs': 'judges a macos-amd64 cross-build, whatever the host',
-  'test/clode-build.test.cjs': 'builds that must be refused',
-  'test/stage-in-child.test.cjs': 'builds that must fail at extraction',
+  'test/build/clode-build.test.cjs': 'builds that must be refused',
+  'test/build/stage-in-child.test.cjs': 'builds that must fail at extraction',
   'test/shim/node-shim-vfs.test.cjs': 'an argv a harness echoes; nothing is built',
 };
 const RUNS_A_BUILD = /['"](?:build|bootstrap)['"][^;\n]{0,60}['"]--out['"]/;

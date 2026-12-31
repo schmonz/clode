@@ -11,7 +11,7 @@
 // VERBATIM COPY of scripts/build-tjs-boot.sh (the bytes, not a paraphrase) against such a
 // sandbox. What remains CI-only is whether the pinned slice for a given leg's target
 // actually fetches and passes the floor probe on that leg's machine; that is
-// test/bootstrap-engine-online.test.cjs's question, and ultimately the leg's.
+// test/build/bootstrap-engine-online.test.cjs's question, and ultimately the leg's.
 //
 // THE FAILURE MODE THIS IS DESIGNED AGAINST. A flip that "works" because the node
 // fallback quietly took over is a GREEN CI run that proves nothing about tjs. Hence the

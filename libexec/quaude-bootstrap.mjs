@@ -786,7 +786,7 @@ delete globalThis.__tjs_x509_parse_error;
 // to mbedtls_x509_crt_parse and refuses it if ANY block fails, so one Ed25519 CA or one corrupt block would end every
 // HTTPS request, api.anthropic.com included (security review, 2026-11-20). Node keeps its roots and the good
 // certificates and warns; so does this.
-// >>> extraCaBundle (unit-tested under host node: test/quaude-extra-ca-certs.test.cjs) >>>
+// >>> extraCaBundle (unit-tested under host node: test/build/quaude-extra-ca-certs.test.cjs) >>>
 const CERT_BLOCK_RE = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
 function extraCaBundle(rootsPem, extraText, parseError) {
   const blocks = String(extraText || '').match(CERT_BLOCK_RE) || [];

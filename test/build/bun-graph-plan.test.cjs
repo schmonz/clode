@@ -12,8 +12,8 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 
 const { planGraph, planOrder, externalsOf, shimSource, depsOf } =
-  require('../libexec/bun-graph-plan.cjs');
-const { loadGraph, loadGraphFull } = require('../libexec/bun-graph.cjs');
+  require('../../libexec/bun-graph-plan.cjs');
+const { loadGraph, loadGraphFull } = require('../../libexec/bun-graph.cjs');
 
 const G = (obj) => new Map(Object.entries(obj));
 
@@ -132,7 +132,7 @@ test('planGraph refuses an entry that is not in the graph', () => {
 // past the 2.1.251 pin, decided what "a real split bundle patches every hook" tested, and
 // failed it. Watching newer-than-pin upstream is upstream-drift.yml's job (it runs `next`),
 // not the default suite's. Each real test names the provider it ran against.
-const { providerBin, skipReason, pinnedVersion } = require('./provider-resolve.cjs');
+const { providerBin, skipReason, pinnedVersion } = require('../provider-resolve.cjs');
 const PROVIDER = providerBin();
 const PROVIDERS = PROVIDER ? [PROVIDER] : [];
 const provOpts = { skip: skipReason() };
@@ -149,7 +149,7 @@ const sayProvider = (t, bin) => t.diagnostic(`provider (${providerSource(bin)}):
 // hold) is dev-box state choosing the test's subject. Measured 2026-09-25: a global 2.1.282
 // install made "a real split bundle patches every hook" fail here, on a box whose pin is 2.1.251.
 test('the providers under test are the pin or an explicit choice, never ambient state', () => {
-  const allowed = new Set(require('./provider-resolve.cjs').providers());
+  const allowed = new Set(require('../provider-resolve.cjs').providers());
   for (const p of PROVIDERS) {
     assert.ok(allowed.has(p), `${p} is neither CLODE_PROVIDER_BIN/CLODE_CLAUDE_BIN nor a carve of `
       + 'UPSTREAM_PIN — ambient state chose this test\'s subject');
@@ -176,7 +176,7 @@ test('a real bundle plans with no order violations and no missing sources', prov
 
 // ---- hooks across the graph ----------------------------------------------------
 
-const { transformGraph } = require('../libexec/extract-claude-js.cjs');
+const { transformGraph } = require('../../libexec/extract-claude-js.cjs');
 
 test('transformGraph keeps the exactly-once contract ACROSS modules, not per module', () => {
   // The same anchor in two modules must NOT be patched twice — that is the whole

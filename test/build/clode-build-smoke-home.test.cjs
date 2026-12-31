@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { smokeTarget, buildSmokeHome } = require('../libexec/clode-build.cjs');
+const { smokeTarget, buildSmokeHome } = require('../../libexec/clode-build.cjs');
 
 test('smokeTarget hands the product its own HOME, USERPROFILE and CLAUDE_CONFIG_DIR, and removes them after', async (t) => {
   const sentinel = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-sentinel-home-'));

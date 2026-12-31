@@ -137,7 +137,7 @@ const RULES = {
     skip: /win32/,
     why: "npm's global root is <prefix>/lib/node_modules on POSIX but <prefix>/node_modules on "
        + 'Windows. Ask `npm root -g` rather than assuming a layout: a hardcoded POSIX shape made '
-       + 'test/find-provider.test.cjs pass on darwin and linux and fail on windows-latest, while '
+       + 'test/build/find-provider.test.cjs pass on darwin and linux and fail on windows-latest, while '
        + 'the shipped script -- which does ask npm -- was fine.',
   },
   'exe-join-no-win32': {
@@ -149,7 +149,7 @@ const RULES = {
 };
 
 // stripComments() and scanRegexBody() moved to test/strip-comments.cjs (2026-09-17,
-// phase 4b task 1 fix round 1) once test/depscan.test.cjs needed the same tokenizer
+// phase 4b task 1 fix round 1) once test/build/depscan.test.cjs needed the same tokenizer
 // too: requiring one node:test file from another re-registers every test it
 // declares, so a comment-masked source scan elsewhere in the suite could not just
 // `require()` this file. The functions, and the FIX ROUND 1 / FIX ROUND 2 history
@@ -325,8 +325,8 @@ const ALLOWED = {
     // layout is on the adjacent line (npm-cli.cjs even tries Windows FIRST), so the
     // line-scoped `skip: /win32/` cannot see it. Reviewed, all three.
     'scripts/lib/npm-cli.cjs': 1,
-    'test/npm-cli-helper.test.cjs': 1,
-    'test/find-provider.test.cjs': 1,
+    'test/build/npm-cli-helper.test.cjs': 1,
+    'test/build/find-provider.test.cjs': 1,
     // NEWLY VISIBLE 2026-09-04 (phase 5, task 9), once the tokenizer replaced the
     // regex stripper — the ONLY real rule match the fix surfaced anywhere in the
     // repo. test/run.mjs's own npmCliPath() is the fourth instance of the same

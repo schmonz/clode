@@ -33,17 +33,17 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { shTest, committedExecBit } = require('./posix-host.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { shTest, committedExecBit } = require('../posix-host.cjs');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const SH = path.join(REPO, 'scripts', 'bootstrap-engine.sh');
 const MANIFEST = path.join(REPO, 'scripts', 'bootstrap-engine.manifest.json');
-const { OK_TOKEN } = require('../scripts/engine-api-floor.cjs');
-const canon = require('../scripts/canonical-name.cjs');
-const { clodeCacheDir } = require('../libexec/clode-paths.cjs');
+const { OK_TOKEN } = require('../../scripts/engine-api-floor.cjs');
+const canon = require('../../scripts/canonical-name.cjs');
+const { clodeCacheDir } = require('../../libexec/clode-paths.cjs');
 
 // Every run gets a HERMETIC environment: no ambient CLODE_TJS (run.mjs sets one for the
 // whole suite), no ambient cache, no ambient release base. A resolver test that
@@ -308,7 +308,7 @@ shTest('a target absent from the pinned pack falls back, loudly, and says it is 
 });
 
 shTest('the fallback set is EXACTLY the leg targets absent from the pinned pack', async () => {
-  const { legsFor } = await import('../scripts/tjs-legs.mjs');
+  const { legsFor } = await import('../../scripts/tjs-legs.mjs');
   const m = manifest();
   const pack = new Set(Object.keys(m.targets));
   const legTargets = [...new Set(legsFor('release').map((l) => canon.targetName(l.leg)))].sort();
@@ -696,10 +696,10 @@ shTest('an engine that cannot run HEAD\'s loader is REFUSED, and "cut a release"
 // strerror swapped in (test/fixtures/stale-engine-prelude.js, measured on the published
 // slice) for every program the resolver runs -- except loader.cjs's generation run, which
 // cannot be relocated into a temp file without breaking its own relative requires.
-// test/bootstrap-engine-online.test.cjs drives the real published bytes end to end.
+// test/build/bootstrap-engine-online.test.cjs drives the real published bytes end to end.
 const PRELUDE = path.join(REPO, 'test', 'fixtures', 'stale-engine-prelude.js');
 function staleEngine(dir) {
-  const { tjsPath } = require('./node-shim-helper.cjs');
+  const { tjsPath } = require('../node-shim-helper.cjs');
   const real = tjsPath();
   if (!real) return null;
   return fakeExe(path.join(dir, 'stale-tjs'), `#!/bin/sh
@@ -730,7 +730,7 @@ shTest('...and that same stale engine is still REFUSED the full floor quaude shi
   const d = mkdtemp();
   const stale = staleEngine(d);
   if (!stale) { t.skip('no real tjs (CLODE_TJS or a local build) to stand the stale engine on'); return; }
-  const { engineFloorCheckFile } = require('../scripts/engine-api-floor.cjs');
+  const { engineFloorCheckFile } = require('../../scripts/engine-api-floor.cjs');
   const check = path.join(d, 'full-floor.js');
   fs.writeFileSync(check, engineFloorCheckFile());
   const r = spawnSync(stale, ['run', check], { encoding: 'utf8' });
@@ -995,8 +995,8 @@ test('the pinned manifest is a real schema-2 pack manifest, with a tag to fetch 
 // ---------------------------------------------------------------------------
 
 test('every CLODE_* knob the resolver reads is seen by the env inventory', () => {
-  const { indexEnvReads } = require('./env-inventory.cjs');
-  const { VERDICTS } = require('./env-verdicts.cjs');
+  const { indexEnvReads } = require('../env-inventory.cjs');
+  const { VERDICTS } = require('../env-verdicts.cjs');
   const idx = indexEnvReads();
   const src = fs.readFileSync(SH, 'utf8');
   const read = [...new Set([...src.matchAll(/\$\{?(CLODE_[A-Z0-9_]+)/g)].map((m) => m[1]))].sort();

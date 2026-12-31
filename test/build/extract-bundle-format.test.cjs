@@ -40,7 +40,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const { carveBlocks } = require(path.join(REPO, 'libexec', 'bundle-carve.cjs'));
 const { describeBundleFormat, pickEntry, extractToFile, isSplitBundle } =
   require(path.join(REPO, 'libexec', 'extract-claude-js.cjs'));

@@ -77,7 +77,7 @@ const STATUS_QUIET_MS = 3000;
 
 // THE ONE OPT-OUT from test/updater-off.cjs's DISABLE_AUTOUPDATER. This file characterizes the update surface a user
 // sees, and a user's environment does not set the knob, so neither does the capture. Safe: the subject is a built
-// quaude, whose install dispatch is spliced out (notify-only, test/extract-autoupdater.test.cjs), so nothing it runs
+// quaude, whose install dispatch is spliced out (notify-only, test/build/extract-autoupdater.test.cjs), so nothing it runs
 // can rewrite an install; no native is spawned here.
 const UPDATER_ON = 'update-notify characterizes the notice a user sees with the updater as shipped; the subject is a '
   + 'notify-only quaude that cannot install';

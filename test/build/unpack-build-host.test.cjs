@@ -6,7 +6,7 @@
 // node-shim's zlib over the engine's __tjs_zlib_sync. The bootstrap engine predates txiki-zlib-sync.patch, and the
 // cosmo leg extracts its cosmocc zip on it (scripts/build-tjs.cjs provisionCosmocc), so CI run 46018235655 died with
 // "this engine has no __tjs_zlib_sync ... so zlib.crc32 cannot answer". Nothing local ran build-path code on the
-// bootstrap engine: test/unpack.test.cjs's engine row runs CLODE_TJS, a CURRENT engine, which has the binding. Now
+// bootstrap engine: test/build/unpack.test.cjs's engine row runs CLODE_TJS, a CURRENT engine, which has the binding. Now
 // unpack picks its codec by what the engine has (node:zlib, or the WHATWG DecompressionStream), and this file holds it
 // to that on the engines a build actually runs on:
 //   * the REAL bootstrap engine, the pinned slice from the resolver's own cache (sha256-checked against
@@ -27,15 +27,15 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
-const { userCacheDir } = require('./suite-home.cjs');
-const { makeStaleHost } = require('./stale-build-host.cjs');
-const { makeZip } = require('./archive-fixtures.cjs');
-const { packTar } = require('../scripts/tar-pack.cjs');
-const { OK_TOKEN, engineFloorCheckJs, floorFor } = require('../scripts/engine-api-floor.cjs');
-const canon = require('../scripts/canonical-name.cjs');
-const unpack = require('../libexec/unpack.cjs');
+const { userCacheDir } = require('../suite-home.cjs');
+const { makeStaleHost } = require('../stale-build-host.cjs');
+const { makeZip } = require('../archive-fixtures.cjs');
+const { packTar } = require('../../scripts/tar-pack.cjs');
+const { OK_TOKEN, engineFloorCheckJs, floorFor } = require('../../scripts/engine-api-floor.cjs');
+const canon = require('../../scripts/canonical-name.cjs');
+const unpack = require('../../libexec/unpack.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const LOADER = path.join(REPO, 'libexec', 'node-shim', 'loader.cjs');
 const UNPACK = path.join(REPO, 'libexec', 'unpack.cjs');
 const MANIFEST = path.join(REPO, 'scripts', 'bootstrap-engine.manifest.json');

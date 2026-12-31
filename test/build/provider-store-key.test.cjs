@@ -42,9 +42,9 @@ const { pathToFileURL } = require('node:url');
 // exists to see it. Measured: with the computed spelling, the forced-win32 pass swept this
 // file in and its fetch case went red on a Mac with no Windows digest tool -- noise about
 // the harness, not about Windows.
-const { clodeUpdate } = require('../libexec/clode-update.cjs');
-const current = require('../libexec/clode-current.cjs');
-const paths = require('../libexec/clode-paths.cjs');
+const { clodeUpdate } = require('../../libexec/clode-update.cjs');
+const current = require('../../libexec/clode-current.cjs');
+const paths = require('../../libexec/clode-paths.cjs');
 
 // --- container fixtures ------------------------------------------------------
 // Minimal, REAL container headers: the store's key has to come from what the bytes say
@@ -187,7 +187,7 @@ test('a same-OS, other-ARCH carve is still served (arch is don\'t-care for a CAR
   const d = sandbox(t);
   const env = { CLODE_STATE_ROOT: d };
   const store = paths.providersDir(env);
-  const { canonOsFromNode } = require('../scripts/canonical-name.cjs');
+  const { canonOsFromNode } = require('../../scripts/canonical-name.cjs');
   const otherArch = process.arch === 'arm64' ? 'amd64' : 'arm64';
   const dir = path.join(store, V, `${canonOsFromNode(process.platform)}-${otherArch}`);
   fs.mkdirSync(dir, { recursive: true });
@@ -276,7 +276,7 @@ const UPSTREAM_PLATFORMS = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-
 const NODE_PLATFORMS = ['aix', 'android', 'darwin', 'freebsd', 'haiku', 'linux', 'netbsd', 'openbsd', 'sunos', 'win32', 'cygwin', 'dragonfly'];
 const NODE_ARCHES = ['x64', 'arm64', 'ia32', 'arm', 'ppc', 'ppc64', 'riscv64', 'mips', 'mipsel', 's390x', 'sparc'];
 test('every host resolves the entry its own `clode fetch claude` stored (the NetBSD fetch/build disagreement)', () => {
-  const upd = require('../libexec/clode-update.cjs');
+  const upd = require('../../libexec/clode-update.cjs');
   const bad = [];
   for (const platform of NODE_PLATFORMS) {
     for (const arch of NODE_ARCHES) {

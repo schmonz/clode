@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit. Written by `node scripts/render-build-graph.cjs --write` from the
-     build graph declared in scripts/build-graph.cjs. test/build-graph-render.test.cjs fails when
+     build graph declared in scripts/build-graph.cjs. test/build/build-graph-render.test.cjs fails when
      this file is not byte-for-byte what the renderer emits today. -->
 
 # Building clode

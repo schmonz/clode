@@ -41,7 +41,7 @@ const OVERRIDES = {
       + 'verify and assemble the guest first. Linux x64 measured 23/57/76 seconds per run (docs/baude-reliability.md)' },
   'test/runtimes/tjs/build-tjs-no-node.test.cjs': { ms: 65 * 60 * 1000,
     why: 'builds a tjs from source with no node on PATH; its spawnSync allows 60 minutes (cold vendor build)' },
-  'test/build-host-stale-engine.test.cjs': { ms: 65 * 60 * 1000,
+  'test/build/build-host-stale-engine.test.cjs': { ms: 65 * 60 * 1000,
     why: 'rebuilds a stale host engine; its spawnSync allows 60 minutes (cold vendor build)' },
   'test/e2e/clode-native.test.cjs': { ms: 80 * 60 * 1000,
     why: 'its two native builds are bounded by CPU work and stalls, each with a 30-minute wall ceiling for a starved box '

@@ -3,7 +3,7 @@
 // produced".
 //
 // WHY THIS FILE EXISTS. `copyCheckout` had been written FOUR times, byte-identically
-// (test/ccache.test.cjs, test/runtimes/tjs/tjs-bytecode-e2e.test.cjs, test/runtimes/tjs/build-tjs-no-node.test.cjs,
+// (test/build/ccache.test.cjs, test/runtimes/tjs/tjs-bytecode-e2e.test.cjs, test/runtimes/tjs/build-tjs-no-node.test.cjs,
 // test/runtimes/tjs/tjs-reproducible-engine.test.cjs), and the per-leg reproducibility gate would have
 // made a fifth. Same for `findBuildDir`/`listObjects`/`sha256Of`, which existed once but
 // were about to be copied. This repo's standing complaint about two hand-maintained lists
@@ -29,7 +29,7 @@ const { tjsBin, tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
 const REPO = path.resolve(__dirname, '..');
 
 // A full engine build on the fastest host here is ~60s; a cold cross leg is minutes. Six
-// is the cap test/ccache.test.cjs already used and has never hit.
+// is the cap test/build/ccache.test.cjs already used and has never hit.
 const ENGINE_BUILD_TIMEOUT_MS = 6 * 60 * 1000;
 
 // A throwaway copy of an EXISTING vendor checkout, never the shared one: build-tjs.cjs

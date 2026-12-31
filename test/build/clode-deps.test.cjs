@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { ensureDeps } = require('../libexec/clode-deps.cjs');
+const { ensureDeps } = require('../../libexec/clode-deps.cjs');
 
 // --- helpers ---------------------------------------------------------------
 function tmpdir() {
@@ -257,7 +257,7 @@ test('DEPS_ROOT defaults to HOME/.local/share/clode when neither is set', () => 
 //                refuses (npm: "can only install with an existing package-lock.json").
 //   npm install  honours a lockfile it can see; with none, it resolves every range
 //                afresh, and the registry has moved on: it lands NEWER than the lock.
-const { computeDepClosure, readDirectDeps, assertClosureMatchesLockfile } = require('../libexec/clode-build.cjs');
+const { computeDepClosure, readDirectDeps, assertClosureMatchesLockfile } = require('../../libexec/clode-build.cjs');
 
 const LOCKED = '1.6.0';
 const NEWER = '1.7.0';

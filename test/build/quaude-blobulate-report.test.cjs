@@ -2,9 +2,9 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const R = require('../libexec/build-report.cjs');
-const { Composer } = require('../libexec/build-compose.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const R = require('../../libexec/build-report.cjs');
+const { Composer } = require('../../libexec/build-compose.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 // PURE: every check below is derived from the two already-read source texts
 // (quaude-blobulate.js and build-report.cjs).
@@ -89,8 +89,8 @@ function scanBlobulateReportWiring({ src, buildReportSrc }) {
 const guard = defineGuard({
   name: 'quaude-blobulate-report-wiring',
   read: () => ({
-    src: fs.readFileSync(require.resolve('../libexec/quaude-blobulate.js'), 'utf8'),
-    buildReportSrc: fs.readFileSync(require.resolve('../libexec/build-report.cjs'), 'utf8'),
+    src: fs.readFileSync(require.resolve('../../libexec/quaude-blobulate.js'), 'utf8'),
+    buildReportSrc: fs.readFileSync(require.resolve('../../libexec/build-report.cjs'), 'utf8'),
   }),
   scan: scanBlobulateReportWiring,
   // I2 (coordinator, 2026-09-04): table-driven — two fixed named files. Floored at the

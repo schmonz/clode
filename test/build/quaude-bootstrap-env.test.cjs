@@ -6,14 +6,14 @@ const assert = require('node:assert');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const { shapeTargetEnv, probePaths, mapPlatform } = require('../libexec/target-env.cjs');
+const { shapeTargetEnv, probePaths, mapPlatform } = require('../../libexec/target-env.cjs');
 
 // quaude-bootstrap.mjs has a top-level `await main()` (gated on globalThis.tjs,
 // so it's a no-op under host node) — that alone makes the module ASYNC, and
 // Node's synchronous require(esm) refuses any async module outright
 // (ERR_REQUIRE_ASYNC_MODULE), whether or not the await actually fires. Load it
 // with dynamic import(), the same way test/quaude-argv.test.cjs already does.
-const BOOTSTRAP = pathToFileURL(path.resolve(__dirname, '../libexec/quaude-bootstrap.mjs')).href;
+const BOOTSTRAP = pathToFileURL(path.resolve(__dirname, '../../libexec/quaude-bootstrap.mjs')).href;
 const loadBootstrap = () => import(BOOTSTRAP);
 
 // POSIX file-type bits, mirroring libexec/quaude-bootstrap.mjs's own constants

@@ -491,7 +491,7 @@ function evalModule(file, isEntry = false) {
   // the engine handles their imports natively; they need nothing from us.
   //
   // Declared by the file rather than sniffed, and emitted by graphRunnerSource() in
-  // libexec/extract-claude-js.cjs. Both sides are ours; test/graph-runner.test.cjs pins
+  // libexec/extract-claude-js.cjs. Both sides are ours; test/build/graph-runner.test.cjs pins
   // the marker so the two cannot drift apart silently.
   if (!src.startsWith(GRAPH_RUNNER_MARKER)) {
     if (!isEntry && esmDetect(src)) src = esmToCjs(src);

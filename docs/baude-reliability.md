@@ -2290,14 +2290,14 @@ that soak was not recorded, so the cause of the rest of the drop is UNVERIFIED.
 ## templates-drift round-trip failure (plan 2b, resolved in plan 2c)
 
 The "round trip: a stamped manifest satisfies templates-drift" test in
-test/build-templates-manifest.test.cjs failed in the baude-dev container, never
+test/build/build-templates-manifest.test.cjs failed in the baude-dev container, never
 on the Mac. Measured: in the container (rsync'd tree, no `origin` remote),
-`node --test test/build-templates-manifest.test.cjs` failed that one test with
+`node --test test/build/build-templates-manifest.test.cjs` failed that one test with
 "cannot determine the GitHub repo (no GITHUB_REPOSITORY, no github origin
 remote)". Cause: `check()` in scripts/templates-drift.mjs resolved the repo slug
 eagerly, though a local `--manifest` with a stamped recipe fetches nothing. Fixed
 by resolving it lazily (a report label only on that path); regression test in
-test/templates-drift.test.cjs. After the fix both files pass (31/31) on the Mac
+test/build/templates-drift.test.cjs. After the fix both files pass (31/31) on the Mac
 and in the container.
 
 ## Lifted code, plan 1 (2026-12-29)
@@ -2991,7 +2991,7 @@ directory and a second output printed `hits=4 built=0 pending=0`.
 `cmp` exited 0. The focused CLI, main and local tests passed 34/34.
 The bundle test failed on OS X 10.9 during esbuild installation with
 `dyld: Symbol not found: _clock_gettime`. Running
-`node --test test/{build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local}.test.cjs`
+`node --test test/{build/build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local}.test.cjs`
 in the Linux x64 build container passed 38/38.
 
 ### Local selection
@@ -2999,7 +2999,7 @@ in the Linux x64 build container passed 38/38.
 With the same fixture, calling `finish`, `choose` and then `finish` with
 a builder that throws if called returned a matching selection and the
 same bytes as the export. The test used a synthetic version label.
-On Linux x64, `node --test test/{build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local,lift-switch,launcher/clode-launcher,launcher/clode-launch}.test.cjs`
+On Linux x64, `node --test test/{build/build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local,lift-switch,launcher/clode-launcher,launcher/clode-launch}.test.cjs`
 passed 143 with one skip. The four-version test checks retention of the
 working and pending versions, explicit latest and disabled operation.
 Copying a receipt directory to another target's key failed selection.
@@ -3020,7 +3020,7 @@ On the Intel Mac, `mirror` followed by two `schedule` calls with a fresh
 local stage and file URL produced one job. The copy returned by `choose`
 matched the foreground export byte for byte. HTTPS tests used injected
 responses. Live HTTPS delivery is UNVERIFIED. On Linux x64,
-`node --test test/{build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local,lift-switch,lift-deliver,lift-stage,lift-prepare,launcher/clode-launcher,launcher/clode-launch}.test.cjs`
+`node --test test/{build/build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local,lift-switch,lift-deliver,lift-stage,lift-prepare,launcher/clode-launcher,launcher/clode-launch}.test.cjs`
 passed 148 with one skip. This includes a duplicate request during the
 handoff from fetching a map to compiling it.
 

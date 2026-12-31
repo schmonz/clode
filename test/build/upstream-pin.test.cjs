@@ -3,7 +3,7 @@
 // libexec/upstream-pin.cjs: the one reader of UPSTREAM_PIN's `claude-code <version>` line.
 const test = require('node:test');
 const assert = require('node:assert');
-const { upstreamPin } = require('../libexec/upstream-pin.cjs');
+const { upstreamPin } = require('../../libexec/upstream-pin.cjs');
 
 test('upstreamPin: the claude-code line, not a comment that mentions one', () => {
   const text = '# was: claude-code 2.1.1\ncarve-probe 2.1.9 carves\nclaude-code 2.1.332\n';

@@ -11,7 +11,7 @@
 #   cksum -a sha256 (OpenBSD 8.0, NetBSD 11.1, GNU coreutils 9.4): "SHA256 (FILE) = HEX"              -> last
 #   digest sha256 (pkgsrc digest-20220214 on Darwin 13; its usage is "digest algorithm [file...]"):
 #     "SHA256 (FILE) = HEX"                                                                            -> last
-#   digest -a sha256 (Solaris): the bare HEX, as CI run 35535250926 recorded it (test/bootstrap-engine.test.cjs);
+#   digest -a sha256 (Solaris): the bare HEX, as CI run 35535250926 recorded it (test/build/bootstrap-engine.test.cjs);
 #     not measured here, UNVERIFIED                                                                    -> first
 # (pkgsrc's digest also answers `digest -a sha256`, after "digest: illegal option -- a" on stderr; NetBSD 11.1 and
 # OpenBSD 8.0 have no digest at all.) FILE can hold a word of 64 hex digits (a temp dir, a cache keyed by digest), so

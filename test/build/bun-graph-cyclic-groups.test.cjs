@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { cyclicGroups } = require('../libexec/bun-graph-plan.cjs');
+const { cyclicGroups } = require('../../libexec/bun-graph-plan.cjs');
 
 // The groups are computed over the POST-CONVERSION graph: static imports, plus the safe edges
 // that will become static imports, plus the cyclic ones that cannot. A group that only exists

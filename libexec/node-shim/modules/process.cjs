@@ -408,7 +408,7 @@ module.exports = {
   // process.version (Task 4 wall): the boot gates on
   // process.version.match(/^v(\d+)\./) >= 22. A 'v'-prefixed semver string, kept
   // in step with versions.node (the shim presents as a host on the toolchain's major, 26:
-  // test/build-graph.test.cjs holds the two together).
+  // test/build/build-graph.test.cjs holds the two together).
   version: 'v26.0.0',
   versions: { node: '26.0.0-node-shim-m1' },
   get stdout() { return getStdout(); },

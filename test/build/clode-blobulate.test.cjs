@@ -10,10 +10,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 test('clode-blobulate exposes the step', () => {
-  const blob = require('../libexec/clode-blobulate.cjs');
+  const blob = require('../../libexec/clode-blobulate.cjs');
   assert.strictEqual(typeof blob.blobulate, 'function');
   assert.strictEqual(typeof blob.materializeBlobPayload, 'function');
 });
@@ -48,7 +48,7 @@ function scanDelegation({ src }) {
 }
 const delegationGuard = defineGuard({
   name: 'clode-build-delegates-blobulate',
-  read: () => ({ src: fs.readFileSync(require.resolve('../libexec/clode-build.cjs'), 'utf8') }),
+  read: () => ({ src: fs.readFileSync(require.resolve('../../libexec/clode-build.cjs'), 'utf8') }),
   scan: scanDelegation,
   // The EXACT count of checks in the fixed table above (both directions), so losing
   // one of them reports BROKEN rather than passing on half the claim.
@@ -77,7 +77,7 @@ function recorder(result = { status: 0, stdout: '', stderr: '' }) {
 }
 
 test('blobulate(trailer): runs the worker UNDER the engine, with the member argv in order', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
   const { calls, spawnRun } = recorder({ status: 0, stdout: 'compiled 3 modules\n', stderr: '' });
   const r = await blobulate({
     mechanism: 'trailer',
@@ -113,7 +113,7 @@ test('blobulate(trailer): runs the worker UNDER the engine, with the member argv
 });
 
 test('blobulate(trailer): bootstrap appends the PRISTINE base engine as a 9th positional', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
   const { calls, spawnRun } = recorder();
   await blobulate({
     mechanism: 'trailer',
@@ -136,8 +136,8 @@ test('blobulate(trailer): bootstrap appends the PRISTINE base engine as a 9th po
 });
 
 test('blobulate(trailer): protocol lines are ingested, everything else is passed through', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
-  const R = require('../libexec/build-report.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
+  const R = require('../../libexec/build-report.cjs');
   const protocol = R.serialize(R.plan([{ name: 'compile', total: 7 }]));
   const { spawnRun } = recorder({ status: 0, stdout: `narration one\n${protocol}\nnarration two\n`, stderr: '' });
   const ingested = [];
@@ -165,9 +165,9 @@ test('blobulate(trailer): protocol lines are ingested, everything else is passed
 });
 
 test('blobulate(trailer): declares, starts and finishes the step named after itself', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
-  const R = require('../libexec/build-report.cjs');
-  const { Composer } = require('../libexec/build-compose.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
+  const R = require('../../libexec/build-report.cjs');
+  const { Composer } = require('../../libexec/build-compose.cjs');
   const composer = new Composer();
   const report = new R.Reporter({ emit: (line) => composer.ingest('builder', line) });
   const { spawnRun } = recorder();
@@ -196,7 +196,7 @@ test('blobulate(trailer): declares, starts and finishes the step named after its
 });
 
 test('blobulate(trailer): a worker that produced NO output is diagnosed as an exec failure', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-blobulate-diag-'));
   try {
     const engine = path.join(dir, 'tjs');
@@ -226,8 +226,8 @@ test('blobulate(trailer): a worker that produced NO output is diagnosed as an ex
 });
 
 test('blobulate(trailer): a worker that DID talk is not misreported as an exec failure', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
-  const R = require('../libexec/build-report.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
+  const R = require('../../libexec/build-report.cjs');
   // Output that is ENTIRELY protocol: the worker ran, so the exec-failure
   // diagnosis must stay silent even though the passthrough log is empty.
   const only = R.serialize(R.plan([{ name: 'compile', total: 1 }]));
@@ -251,7 +251,7 @@ test('blobulate(trailer): a worker that DID talk is not misreported as an exec f
 });
 
 test('blobulate(postject): runs the assembler under the blob-gen node with both node roles', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-blobulate-naude-'));
   try {
     const extras = path.join(dir, 'extras.json');
@@ -297,7 +297,7 @@ test('blobulate(postject): runs the assembler under the blob-gen node with both 
 });
 
 test('blobulate(postject): no signer and no --out means neither flag appears', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
   const { calls, spawnRun } = recorder();
   await blobulate({
     mechanism: 'postject', postjectDir: path.join('/root', 'deps', 'clode', 'node_modules', 'postject'),
@@ -318,13 +318,13 @@ test('blobulate(postject): no signer and no --out means neither flag appears', a
 });
 
 test('blobulate: an unknown mechanism is refused, not silently ignored', async () => {
-  const { blobulate } = require('../libexec/clode-blobulate.cjs');
+  const { blobulate } = require('../../libexec/clode-blobulate.cjs');
   await assert.rejects(() => blobulate({ mechanism: 'sellotape' }), /unknown blobulate mechanism 'sellotape'/);
   await assert.rejects(() => blobulate({}), /unknown blobulate mechanism 'undefined'/);
 });
 
 test('materializeBlobPayload: each member name lands at its documented on-disk home', () => {
-  const { materializeBlobPayload } = require('../libexec/clode-blobulate.cjs');
+  const { materializeBlobPayload } = require('../../libexec/clode-blobulate.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-blobulate-mat-'));
   try {
     const files = new Map();

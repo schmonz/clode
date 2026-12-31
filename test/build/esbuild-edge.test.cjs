@@ -52,9 +52,9 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
+const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
 
 // Brace-balanced extraction — same house pattern as test/runtimes/tjs/tjs-bytecode-regen.test.cjs /
@@ -422,10 +422,10 @@ test('build-tjs: the esbuild-input currency check is actually CALLED from --buil
 // later phase can prove the recording still matches. None of it notices that esbuild also
 // needs SOMETHING TO BUNDLE — txiki's own JS dependency tree (web-streams-polyfill, uuid,
 // getopts and the rest). scripts/bundle-inputs-gate.cjs
-// is the refusal that names both inputs, and test/bundle-inputs-gate.test.cjs proves it
+// is the refusal that names both inputs, and test/build/bundle-inputs-gate.test.cjs proves it
 // against fixtures. These two rows prove the parts a fixture cannot: that the real source
 // phase CALLS it, in the right place, and that the pin is one pin and not two.
-const { ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
+const { ESBUILD_PIN } = require('../../scripts/bundle-inputs-gate.cjs');
 
 test('the esbuild pin is spelled the same in ensureEsbuild and in the input gate', () => {
   // ensureEsbuild keeps its own `const pin` INSIDE the function on purpose (this file
@@ -453,7 +453,7 @@ test('build-tjs: the bundle-input gate is CALLED in the source phase, before the
   assert.ok(callIdx > -1, 'nothing calls bundleInputsRefusal — a cold checkout would once '
     + 'again get the whole patch stack and ~50 source fixups applied to it and THEN fail '
     + 'from inside the bundle step, naming neither the pin nor the dep tree, with every '
-    + 'fixture-level test in test/bundle-inputs-gate.test.cjs still green');
+    + 'fixture-level test in test/build/bundle-inputs-gate.test.cjs still green');
   assert.ok(buildTjsSrc.indexOf('if (refusal) throw new Error(refusal);', callIdx) > callIdx,
     'the verdict must be thrown; a computed-and-ignored refusal is the gate not existing');
 
@@ -478,7 +478,7 @@ test('build-tjs: the bundle-input gate is CALLED in the source phase, before the
 
 // ---- the call site ----------------------------------------------------------
 // THE THIRD CALL-SITE ROW, and it lives HERE beside the other two rather than next to the
-// script it is about (test/provision-bundle-inputs.test.cjs) for a concrete reason: that
+// script it is about (test/build/provision-bundle-inputs.test.cjs) for a concrete reason: that
 // file asserts with assert.match, and reading build-tjs.cjs's bytes from it would make it
 // scanner-shaped to test/guards-population.cjs's classifier — an exclusion to write where
 // no exclusion is needed. This file already dodges the trigger shapes on purpose (see the
@@ -519,7 +519,7 @@ test('build-tjs CALLS the provisioner, in the source branch, immediately before 
   assert.ok(callIdx < openerIdx,
     'provisionBundleInputs is called above the async continuation, so it must stay '
     + 'synchronous — see its header');
-  const { provisionBundleInputs } = require('../scripts/provision-bundle-inputs.cjs');
+  const { provisionBundleInputs } = require('../../scripts/provision-bundle-inputs.cjs');
   assert.ok(provisionBundleInputs.constructor.name === 'Function',
     'provisionBundleInputs must not be async: it runs above the one async continuation this '
     + 'file has, and introducing an await here moves the boundary that '

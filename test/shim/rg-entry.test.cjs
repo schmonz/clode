@@ -122,7 +122,7 @@ test('RG-ARGV0: on Windows, `\\` and a drive end the directory part too', () => 
   }
 });
 // Stated ONCE (review M-1): naude's entry requires it, and the quaude bootstrap evaluates rg-entry.cjs's own member for
-// it (test/quaude-build.test.cjs drives the built quaude through the table's rows), so no copy can drift.
+// it (test/build/quaude-build.test.cjs drives the built quaude through the table's rows), so no copy can drift.
 test('RG-ARGV0: naude\'s entry is rg-entry\'s rule', () => {
   assert.strictEqual(require('../../libexec/naude-entry.cjs').isRgInvocation, require('../../libexec/rg-entry.cjs').isRgInvocation);
 });

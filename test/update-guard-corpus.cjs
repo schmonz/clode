@@ -1,7 +1,7 @@
 'use strict';
 // Shared DENY/ALLOW corpus for the update-guard feature (Task 3). Both
 // test/launcher/update-guard.test.cjs (canonical libexec/update-guard.cjs) and
-// test/quaude-bootstrap-guard.test.cjs (inline copy in
+// test/build/quaude-bootstrap-guard.test.cjs (inline copy in
 // libexec/quaude-bootstrap.mjs) iterate this SAME list so the two suites
 // can't drift apart in coverage. test/launcher/update-guard-drift.test.cjs
 // separately guarantees the two guardVerdict implementations stay

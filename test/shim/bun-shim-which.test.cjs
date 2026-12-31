@@ -13,7 +13,7 @@
 // driven through injected seams (isWin/PATHEXT/isExec) rather than mocked out:
 // the code under test is the shipped code, only its platform and its
 // "does this file exist" answer come from the test. Same shape as
-// test/clode-hosttools.test.cjs's findTool tests. The POSIX half is checked
+// test/build/clode-hosttools.test.cjs's findTool tests. The POSIX half is checked
 // against the REAL filesystem, because it can be.
 const { test } = require('node:test');
 const assert = require('node:assert');

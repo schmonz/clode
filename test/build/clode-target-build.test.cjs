@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const build = require('../libexec/clode-build.cjs');
+const build = require('../../libexec/clode-build.cjs');
 
 function manifestFile() {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tpl-'));
@@ -43,7 +43,7 @@ test('clode build --list-targets without a manifest fails loud', async () => {
 });
 
 const crypto = require('node:crypto');
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const LIBEXEC = path.join(REPO, 'libexec');
 
 test('clode build --target <unknown> fails loud, names --list-targets', async () => {

@@ -305,7 +305,7 @@ jobs:
   #
   # The real defence lives at fetch time now: obtainEngine compares the pack's
   # recipe against the recipe baked into the running clode and REFUSES a mismatch
-  # (libexec/clode-templates.cjs, test/clode-templates.test.cjs). That is the moment
+  # (libexec/clode-templates.cjs, test/build/clode-templates.test.cjs). That is the moment
   # a mismatch costs a user something, and it is exact where the old tjsPin check
   # was coarse. scripts/templates-drift.mjs is kept for running by hand.
 

@@ -5,7 +5,7 @@
 // windows-latest smoke said on a8976d29 (CI 49227264243), with five unnamed calls it could have been.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 const FILE = 'libexec/quaude-blobulate.js';
 const RAW = /\btjs\.(?:readFile|writeFile|readDir|stat|lstat|open|rename|remove|makeDir|realPath|chmod|copyFile)\(/;
@@ -26,7 +26,7 @@ guardTests(defineGuard({
   name: 'blobulate-fs-ops-named',
   // Measured 2026-12-14: 7 tjs fs calls in the file.
   floor: 5,
-  read: () => ({ text: fs.readFileSync(path.join(__dirname, '..', FILE), 'utf8') }),
+  read: () => ({ text: fs.readFileSync(path.join(__dirname, '../..', FILE), 'utf8') }),
   scan,
   control: () => ({ text: "await fsOp('stat', d, () => tjs.stat(d));\nfor await (const e of await tjs.readDir(d)) {}\n"
     + "try { await tjs.readFile(f); } catch {}\nconst a = await tjs.stat(f);\nawait tjs.writeFile(o, b);\n" }),

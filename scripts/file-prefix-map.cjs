@@ -260,7 +260,7 @@ function filePrefixMapDecision({
 
 // The ONE line scripts/build-tjs.cjs prints on every configure, whichever way it went.
 // PLAIN ASCII and a fixed `build-tjs: file-prefix-map: ` prefix, asserted exactly in
-// test/file-prefix-map.test.cjs: CI logs get grepped for it, and the Windows console
+// test/build/file-prefix-map.test.cjs: CI logs get grepped for it, and the Windows console
 // mangles anything else.
 //
 // A STATE THIS FUNCTION DOES NOT KNOW IS AN ERROR, not an empty string. A blank line reads

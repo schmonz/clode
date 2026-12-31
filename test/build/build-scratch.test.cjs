@@ -1,10 +1,10 @@
-// test/build-scratch.test.cjs
+// test/build/build-scratch.test.cjs
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const S = require('../scripts/build-scratch.cjs');
+const S = require('../../scripts/build-scratch.cjs');
 
 function fakeCheckout() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-clode-'));
@@ -16,8 +16,8 @@ function fakeCheckout() {
 }
 
 test('findCheckoutRoot finds the real repo from a nested path', () => {
-  const here = path.join(__dirname, '..', 'libexec', 'node-shim');
-  assert.strictEqual(S.findCheckoutRoot(here), fs.realpathSync(path.resolve(__dirname, '..')));
+  const here = path.join(__dirname, '../..', 'libexec', 'node-shim');
+  assert.strictEqual(S.findCheckoutRoot(here), fs.realpathSync(path.resolve(__dirname, '../..')));
 });
 
 test('findCheckoutRoot walks up from deep inside a fake checkout', () => {
@@ -253,10 +253,10 @@ test('buildPath memoization: a CHANGED env re-probes (does not serve a stale roo
   assert.strictEqual(path.dirname(p2), goodB);
 });
 
-const PT = require('../scripts/platform-tag.cjs');
+const PT = require('../../scripts/platform-tag.cjs');
 
 test('toolchainDir/tjsDir/harnessDir no longer live in the checkout', () => {
-  const repo = path.resolve(__dirname, '..');
+  const repo = path.resolve(__dirname, '../..');
   for (const fn of ['toolchainDir', 'tjsDir', 'harnessDir']) {
     const d = PT[fn](repo);
     assert.strictEqual(S.isInsideCheckout(d), false, `${fn} returned an in-checkout path: ${d}`);
@@ -264,7 +264,7 @@ test('toolchainDir/tjsDir/harnessDir no longer live in the checkout', () => {
 });
 
 test('artifactDir DOES stay in the checkout — it is the copy-back target', () => {
-  const repo = path.resolve(__dirname, '..');
+  const repo = path.resolve(__dirname, '../..');
   const d = PT.artifactDir(repo, { version: '0.0.0' });
   assert.strictEqual(d.startsWith(path.join(repo, 'build')), true, `artifactDir moved: ${d}`);
 });

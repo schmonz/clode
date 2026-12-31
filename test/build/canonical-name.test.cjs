@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const C = require('../scripts/canonical-name.cjs');
+const C = require('../../scripts/canonical-name.cjs');
 
 test('canonArch: the x64/x86/ia32 remaps; everything else identity', () => {
   assert.strictEqual(C.canonArch('x64'), 'amd64');

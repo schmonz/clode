@@ -135,7 +135,7 @@ if (!KC_STUB_DIR || !(process.env.PATH || '').split(path.delimiter).includes(KC_
 // CLODE_STATE_ROOT per test: every spawned `clode build` (subprocess) inherits it
 // through `env: {...process.env, ...}`, and every IN-PROCESS `clodeBuild()` call
 // whose test constructs its own env by spreading `...process.env` inherits it the
-// same way — see test/clode-target-build.test.cjs and test/clode-manifest-fetch.
+// same way — see test/build/clode-target-build.test.cjs and test/clode-manifest-fetch.
 // test.cjs for the two tests that build a bare env object with NO such spread, and
 // therefore still carry their own explicit override; this central default cannot
 // reach a test that never reads process.env at all.
@@ -151,7 +151,7 @@ if (!KC_STUB_DIR || !(process.env.PATH || '').split(path.delimiter).includes(KC_
 // EARLIER test's real tool discovery — now cached under this shared root instead
 // of that test's own fixture dir — answered its deliberately-tool-less probe) must
 // set its OWN CLODE_STATE_ROOT too (see test/launcher/clode-update.test.cjs and
-// test/make-min-provider.test.cjs), not rely on XDG_* alone, once this file sets
+// test/build/make-min-provider.test.cjs), not rely on XDG_* alone, once this file sets
 // one centrally.
 process.env.CLODE_STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-test-state-'));
 
@@ -165,7 +165,7 @@ process.env.CLODE_STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-test
 // exports. A gate keyed to an undocumented env var is dark BY DEFAULT, and it reports
 // that darkness in language ("no CLODE_PROVIDER_BIN", "no engine") that reads like an
 // honest unavailability. Two other tests had the identical defect and were fixed the
-// same day (test/graph-runner.test.cjs, test/runtimes/tjs/tjs-bytecode-regen.test.cjs); this is the
+// same day (test/build/graph-runner.test.cjs, test/runtimes/tjs/tjs-bytecode-regen.test.cjs); this is the
 // same fix, applied where it covers everything at once.
 //
 // An operator's own value always wins — if you exported one, you meant it. When
@@ -327,8 +327,8 @@ if (!harnessOk()) {
 }
 
 // Pre-build the esbuilt bundles (build/bundle/{clode-main,naude-entry}.bundle.cjs) that
-// test/quaude-naude-updateguard.test.cjs's naude tests require, BEFORE `node --test`
-// starts. test/build-clode-main.test.cjs also exercises scripts/build-clode-main.mjs for
+// test/build/quaude-naude-updateguard.test.cjs's naude tests require, BEFORE `node --test`
+// starts. test/build/build-clode-main.test.cjs also exercises scripts/build-clode-main.mjs for
 // real, as one of the suite's own tests, and used to be this file's only source — but
 // node's test runner runs test FILES concurrently with no ordering guarantee, so
 // relying on that test having already finished by the time a naude test needs the
@@ -600,7 +600,7 @@ const TREE_ALLOW_ENTRIES = [
     // rejected-elsewhere property as the node_modules entry above. Proves the actual
     // claim against CURRENT code, not a promise: harnessDir() (scripts/platform-tag.cjs)
     // must resolve OUTSIDE the checkout right now (build-scratch.cjs's
-    // isInsideCheckout()) — the same fact test/build-scratch.test.cjs's own
+    // isInsideCheckout()) — the same fact test/build/build-scratch.test.cjs's own
     // "toolchainDir/tjsDir/harnessDir no longer live in the checkout" test asserts. If a
     // future change ever moves harnessDir() back into the checkout, this drops and the
     // gate starts watching test/.harness for real, instead of the claim quietly going
@@ -844,7 +844,7 @@ if (tapText) {
 // (Unrelated fallout to expect from a fake HOME: the poll-backend fixup tests
 // need the cached txiki tree and will fail; that is the harness, not your change.)
 // The durable fix in a test is to INJECT the tool (see the `gunzip` injections in
-// test/clode-templates.test.cjs and test/templates-blob-pack.test.cjs), never to
+// test/build/clode-templates.test.cjs and test/build/templates-blob-pack.test.cjs), never to
 // widen the guard.
 const after = guard.snapshot(GUARD_WATCH);
 const changed = guard.diffSnapshots(before, after);

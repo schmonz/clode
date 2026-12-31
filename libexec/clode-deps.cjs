@@ -4,7 +4,7 @@
 // into a user-owned dir, installing on first run and re-installing when the
 // manifest changes (sig-gated). These are what `clode build` embeds as the
 // ext-dep closure (ws, yaml, string-width, ...); they are NOT clode's own deps
-// — clode itself has none (see test/clode-self-deps.test.cjs). Pure Node
+// — clode itself has none (see test/build/clode-self-deps.test.cjs). Pure Node
 // stdlib + sibling .cjs requires; runs before any ext-deps are ensured.
 // Behavior-for-behavior with the sh launcher (which predates the deps/claude
 // split — read "clode's runtime deps" in any surviving sh-era comment as "the

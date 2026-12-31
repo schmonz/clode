@@ -379,7 +379,7 @@ var ANY_SPEC = '"(?:[^"\\\\]|\\\\.)*"';
 // request for export names that do not exist.
 //
 // Keeping the keyword in this constant means the two characters never sit adjacent in this
-// file's text, so the loader's transform is a no-op on it. test/scc-merge.test.cjs applies
+// file's text, so the loader's transform is a no-op on it. test/build/scc-merge.test.cjs applies
 // the loader's OWN transform (read out of loader.cjs, so the two cannot drift) to this file
 // and re-runs the merger through it, which is what makes that stay true.
 var IMPORT_KW = 'import';
@@ -1729,7 +1729,7 @@ function mergeGroup(group, sources, moduleMeta, groupIndex) {
   // put it BEFORE the merged module it re-exports, and compile() dies with
   // "could not load '/$bunfs/root/__clode-scc-0.js'" on a graph that is perfectly well-formed.
   // Measured, on the first real build. These shims are OUR generated code, so they stay inside
-  // the vocabulary the planner already understands rather than widening it; test/scc-merge.test.cjs
+  // the vocabulary the planner already understands rather than widening it; test/build/scc-merge.test.cjs
   // asserts the coupling directly, against the real depsOf, so it can never drift silently again.
   //
   // A member with NO exports still `import`s the merged module rather than being an inert

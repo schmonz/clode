@@ -9,7 +9,7 @@
 // renamed in one place and the generated text that quoted it was never regenerated. A hand-drawn
 // diagram is a comment with better typography, so nothing here is hand-drawn: every node,
 // every edge and every number comes out of the graph's own `needs`, `inputs`, `outputs`,
-// `runsOn` and `count`. test/build-graph-render.test.cjs then requires the committed bytes
+// `runsOn` and `count`. test/build/build-graph-render.test.cjs then requires the committed bytes
 // to be exactly what this file emits, which is the part that makes "derived" true rather
 // than aspirational.
 //
@@ -561,7 +561,7 @@ function renderAll(opts) {
   const p = (...l) => lines.push(...l);
 
   p(`<!-- GENERATED FILE — do not edit. Written by \`node ${SELF_REL} --write\` from the`,
-    `     build graph declared in ${GRAPH_REL}. test/build-graph-render.test.cjs fails when`,
+    `     build graph declared in ${GRAPH_REL}. test/build/build-graph-render.test.cjs fails when`,
     '     this file is not byte-for-byte what the renderer emits today. -->',
     '',
     '# Building clode',

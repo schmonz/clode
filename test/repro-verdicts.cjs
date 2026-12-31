@@ -708,7 +708,7 @@ function judgeObservation(entry, observed) {
 // ---- the scheduling promise, enforced -----------------------------------------------------
 //
 // A GATE THAT NEVER RUNS IS NOT A GATE. This repo has already been bitten by exactly that:
-// test/ccache.test.cjs's engine e2e is opt-in behind CLODE_CCACHE_ENGINE_E2E and nothing in
+// test/build/ccache.test.cjs's engine e2e is opt-in behind CLODE_CCACHE_ENGINE_E2E and nothing in
 // .github/ sets it, so it has only ever run by hand and nothing would notice if it stopped
 // working. `cadence: 'weekly'` in this file is a PROMISE, and a promise no workflow keeps is
 // worse than an honest `none`. This scan is what makes the promise checkable.

@@ -247,7 +247,7 @@ test('FLOOR: at least one canonical target name still selects more than one leg'
 // `ctx.execFileSync`, and the programs it actually spawns are compared against nodeSteps().
 // There is no shape to hide in: an arrow, an alias, a rename, a reformat and a method all
 // spawn the same program, and the recorder sees it. The seam is the one build-runner.cjs
-// already threads (`execFileSyncFn`), and test/build-graph.test.cjs's "a step shells out
+// already threads (`execFileSyncFn`), and test/build/build-graph.test.cjs's "a step shells out
 // through the CONTEXT's exec" proves BOTH directions of it, so this guard does not have to
 // assume the injection is honoured.
 //
@@ -573,7 +573,7 @@ test('the derived provisioner is the step whose entry point resolves the toolcha
   // require of scripts/platform-tag.cjs: borrowing a production module as a fixture here
   // would make it count as CONTROLLED in test/guards-population.test.cjs, which is the
   // miscount that test exists to refuse. That field IS toolchainDir's answer, and
-  // test/build-graph.test.cjs is where the two are pinned together.
+  // test/build/build-graph.test.cjs is where the two are pinned together.
   const ctx = defaultContext();
   for (const id of ids) {
     assert.deepStrictEqual(steps().find((s) => s.id === id).provisions(ctx), [ctx.toolchain]);

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { rewriteSafeRequires } = require('../libexec/extract-claude-js.cjs');
+const { rewriteSafeRequires } = require('../../libexec/extract-claude-js.cjs');
 
 // A safe require becomes a static import PLUS a local binding, so the call site keeps working
 // unchanged. The engine then evaluates the target before the requirer's body runs, which is

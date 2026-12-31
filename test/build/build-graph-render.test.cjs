@@ -21,11 +21,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { defineGuard, guardTests } = require('./guard.cjs');
-const R = require('../scripts/render-build-graph.cjs');
-const G = require('../scripts/build-graph.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const R = require('../../scripts/render-build-graph.cjs');
+const G = require('../../scripts/build-graph.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../..');
 
 // GATE 4, as a guard rather than a bare assertion. It reads a repo artifact and derives a
 // finding from its bytes, which is exactly the shape test/guard.cjs exists to contain: a

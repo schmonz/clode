@@ -22,7 +22,7 @@ const NODE = process.execPath;
 
 const { nodeBinPath } = require('../../libexec/clode-node.cjs');
 
-// Mirrors test/clode-build.test.cjs's runEntry: spawnSync scripts/stage0.mjs with
+// Mirrors test/build/clode-build.test.cjs's runEntry: spawnSync scripts/stage0.mjs with
 // DYLD_INSERT_LIBRARIES cleared (asdf/system shims break under it) and a
 // fresh CLODE_WATCH_DIR (never the real ~/.cache/clode) so this test cannot
 // mutate real machine state.

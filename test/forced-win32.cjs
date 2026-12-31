@@ -58,7 +58,7 @@
 // directory is exec-able. A Mac has no cmd.exe, so those files cannot even reach their
 // own assertions; the rest of that noise was host-tool resolution looking for certutil /
 // tar.exe / unzip.exe. None of it says anything about Windows, and build-scratch's own
-// win32 branch is already covered, by injection, in test/build-scratch.test.cjs.
+// win32 branch is already covered, by injection, in test/build/build-scratch.test.cjs.
 //
 // THE COST OF THAT HONESTY, stated plainly: the files that spawn are excluded, and all
 // four rounds so far happened in files that spawn. This pass would not have caught any
@@ -170,27 +170,27 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/build-gates/build-runner-gates.test.cjs',
   'test/build-gates/carve-probe-gates.test.cjs',
   'test/build-gates/render-build-graph-gates.test.cjs',
-  'test/build-graph-ci.test.cjs',
-  'test/build-graph-render.test.cjs',
+  'test/build/build-graph-ci.test.cjs',
+  'test/build/build-graph-render.test.cjs',
   'test/shim/bunffi.test.cjs',
   'test/cell-profile-diff.test.cjs',
-  'test/clode-build-args.test.cjs',
-  'test/clode-build-smoke-home.test.cjs',
-  'test/clode-build-spinner.test.cjs',
+  'test/build/clode-build-args.test.cjs',
+  'test/build/clode-build-smoke-home.test.cjs',
+  'test/build/clode-build-spinner.test.cjs',
   'test/launcher/clode-current.test.cjs',
-  'test/clode-manifest-fetch.test.cjs',
+  'test/build/clode-manifest-fetch.test.cjs',
   'test/launcher/clode-paths.test.cjs',
-  'test/clode-target-build.test.cjs',
+  'test/build/clode-target-build.test.cjs',
   'test/launcher/clode-watch.test.cjs',
   'test/env-verdicts.test.cjs',
-  'test/extract-autoupdater.test.cjs',
-  'test/extract-cache-key.test.cjs',
-  'test/graph-require-rewrite.test.cjs',
-  'test/host-provision.test.cjs',
+  'test/build/extract-autoupdater.test.cjs',
+  'test/build/extract-cache-key.test.cjs',
+  'test/build/graph-require-rewrite.test.cjs',
+  'test/build/host-provision.test.cjs',
   'test/native-oracle.test.cjs',
   'test/shim/node-shim-buffer-lite.test.cjs',
   'test/paint-probe.test.cjs',
-  'test/platform-tag.test.cjs',
+  'test/build/platform-tag.test.cjs',
   'test/shim/rg-stream.test.cjs',
   'test/runtimes/node/sea-sign.test.cjs',
   'test/shim/text-probe.test.cjs',
@@ -218,14 +218,14 @@ const PRODUCTION_SPAWN_EXCLUDED = {
   // scripts/platform-tag.cjs only for tjsVendorParentDir, whose module's closure spawns and which its tests never reach.
   'test/runtimes/tjs/cosmo-libuv-coverage.test.cjs': 'reads libuv and patch text; platform-tag.cjs only for the vendor dir; spawns nothing, injects nothing',
   'test/shim/bun-hash-xxhash.test.cjs': 'its native test runs the rows inside a real native Bun (native-oracle.cjs), never injected',
-  'test/esbuild-loads.test.cjs': 'its whole subject is a real child-node probe (esbuild-loads.cjs), never injected',
-  'test/extract-hooks.test.cjs': 'out only through extract-claude-js.cjs -> bun-graph.cjs (a host zstd spawn its tests never reach and never inject)',
+  'test/build/esbuild-loads.test.cjs': 'its whole subject is a real child-node probe (esbuild-loads.cjs), never injected',
+  'test/build/extract-hooks.test.cjs': 'out only through extract-claude-js.cjs -> bun-graph.cjs (a host zstd spawn its tests never reach and never inject)',
   // 2026-11-27: its live differential asks native Bun.stripANSI through scripts/lib/native-oracle.cjs, which spawns the
   // native claude. That spawn IS the oracle, so it is real on purpose and cannot be injected; its other tests are pure.
   'test/shim/text-strip-ansi.test.cjs': 'out only through scripts/lib/native-oracle.cjs (the native claude its live differential spawns on purpose)',
-  // 2026-12-19: test/upstream-format.test.cjs builds ELF/Mach-O/PE bytes in memory; only its online test requires clode-net.cjs,
+  // 2026-12-19: test/build/upstream-format.test.cjs builds ELF/Mach-O/PE bytes in memory; only its online test requires clode-net.cjs,
   // whose production closure spawns, and that test downloads for real (skipped offline), so nothing is injected.
-  'test/upstream-format.test.cjs': 'pure byte-level detector tests; out only through its online test requiring clode-net.cjs (a real download, never injected)',
+  'test/build/upstream-format.test.cjs': 'pure byte-level detector tests; out only through its online test requiring clode-net.cjs (a real download, never injected)',
 };
 // Sensitive, OUT, undeclared, and its test-side code spawns nothing: out only through a production module.
 function productionSpawnOnly(testFiles, io = realIo) {

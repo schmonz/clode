@@ -47,8 +47,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // The pin, spelled here and in ensureEsbuild's own body (which must stay self-contained:
-// test/esbuild-edge.test.cjs extracts that function's TEXT and evaluates it standalone, so
-// it cannot require this file). test/esbuild-edge.test.cjs holds the two spellings to each
+// test/build/esbuild-edge.test.cjs extracts that function's TEXT and evaluates it standalone, so
+// it cannot require this file). test/build/esbuild-edge.test.cjs holds the two spellings to each
 // other, so they cannot drift apart silently.
 const ESBUILD_PIN = 'esbuild@0.28.1';
 // Where the bundle step's JS lives. Every esbuild entry point (JS_BUNDLES plus every

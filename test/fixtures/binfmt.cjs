@@ -1,5 +1,5 @@
 'use strict';
-// Synthetic binary fixtures for test/depscan.test.cjs.
+// Synthetic binary fixtures for test/build/depscan.test.cjs.
 //
 // WHY SYNTHETIC. depscan's whole claim is that it reads a binary built for a
 // machine this one cannot execute. Feeding it only the host's own binaries
@@ -98,7 +98,7 @@ function elf({
   // still written in full below, so the file really does carry its DT_NEEDED
   // entries and its DT_NULL terminator -- the header just understates how much
   // of it there is. That is the shape a reader must not mistake for "this
-  // binary has no dependencies" (test/depscan.test.cjs, item (g)).
+  // binary has no dependencies" (test/build/depscan.test.cjs, item (g)).
   const dynCount = neededTags.length + 3 + (haveRunpath ? 1 : 0);  // NEEDED* + RUNPATH? + STRTAB + STRSZ + NULL
   const dynSize = dynCount * w * 2;
   const declaredDynSize = dynFilesz === null ? dynSize : dynFilesz;

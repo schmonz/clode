@@ -47,7 +47,7 @@ function isFile(p) {
 //
 // Hashing is also STRICTLY more reliable than what it replaces, which is why this costs no
 // caution: size+mtime cannot see a same-size edit made inside the same second, and
-// test/extract-cache-key.test.cjs now pins exactly that case. Measured cost: 0.41ms for
+// test/build/extract-cache-key.test.cjs now pins exactly that case. Measured cost: 0.41ms for
 // all three sources (177KB) — nothing against a merge that runs for minutes.
 //
 // sigOf itself is deliberately untouched: cacheKey uses it on provider BINARIES (~50MB),
@@ -270,7 +270,7 @@ function extractIfNeeded(opts) {
   // process.platform at carve time, so a linux provider and a darwin provider for the same
   // version produce different graphs. Without this, extracting one poisoned every later build
   // of the other — which is exactly how a darwin quaude shipped with no macOS credential
-  // store. See test/extract-cache-key.test.cjs.
+  // store. See test/build/extract-cache-key.test.cjs.
   // The extractor half is extractorSigOf() — the merger is in it too; see there.
   const extractorSig = cacheSignature({
     extractorSig: extractorSigOf(libexec),
@@ -307,7 +307,7 @@ function extractIfNeeded(opts) {
     // or unicode-text.cjs individually changed, and nesting the unicode-text.cjs copy
     // inside "the shim differs" left a warm cache with an unchanged shim serving a
     // STALE unicode-text.cjs forever after a routine table regen. See
-    // test/clode-extract.test.cjs's "changed unicode-text.cjs ALONE" case.
+    // test/build/clode-extract.test.cjs's "changed unicode-text.cjs ALONE" case.
     if (!filesEqual(srcShim, cacheShim)) {
       fs.copyFileSync(srcShim, cacheShim);
       clodeLog(`clode: refreshed cached bun-shim for ${key}`);

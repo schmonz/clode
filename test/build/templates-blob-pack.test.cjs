@@ -25,14 +25,14 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
-const { parseManifest, obtainEngine, TemplatesError } = require('../libexec/clode-templates.cjs');
-const net = require('../libexec/clode-net.cjs');
+const { parseManifest, obtainEngine, TemplatesError } = require('../../libexec/clode-templates.cjs');
+const net = require('../../libexec/clode-net.cjs');
 
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
-// INJECTED inflate, exactly as test/clode-templates.test.cjs does, so these rows exercise
+// INJECTED inflate, exactly as test/build/clode-templates.test.cjs does, so these rows exercise
 // the slicing alone. (The real inflate, libexec/unpack.cjs's gunzip, is in process and
-// caches nothing; test/unpack.test.cjs covers it. It once ran a host gzip that host-provision
+// caches nothing; test/build/unpack.test.cjs covers it. It once ran a host gzip that host-provision
 // cached into ~/.local/share/clode, which is why this seam was injected first.)
 const gunzip = async (b) => zlib.gunzipSync(b);
 

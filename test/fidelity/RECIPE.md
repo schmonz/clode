@@ -159,7 +159,7 @@ model turn and no longer opens the full-screen report.
 | id | action | expected | axes | test |
 |---|---|---|---|---|
 | I1 | → auto-update is notify-only on all three: a built target checks upstream and notifies (names the newer version), never rebuilds/installs | update check + notice, no rebuild | - | test/launcher/target-update-check.test.cjs |
-| I2 | → the `claude update` guard denies a model-issued update on all three | update denied | - | test/quaude-naude-updateguard.test.cjs |
+| I2 | → the `claude update` guard denies a model-issued update on all three | update denied | - | test/build/quaude-naude-updateguard.test.cjs |
 
 ## J. Remote Control / WebSocket
 

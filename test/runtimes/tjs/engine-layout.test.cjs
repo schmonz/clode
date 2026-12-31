@@ -25,7 +25,7 @@ const OLD = [
   // CI's VM-guest scripts moved to ci/guest/ the same day; the rest of qemu/ is the spike's archive
   /spike\/quickjs\/qemu\/(?:ci-guest-|ci-sparc-driver|sparc-images|CI-IMAGES)/,
   /['"]spike['"],\s*['"]quickjs['"]/,
-  // and a regular expression's escaped spelling of the same paths (test/templates-drift.test.cjs matched one)
+  // and a regular expression's escaped spelling of the same paths (test/build/templates-drift.test.cjs matched one)
   /spike\\\/quickjs\\\/(?:PINS|patches|atomic|tls-cacert|bc-le|vendor|qemu\\\/(?:ci-|sparc-images|CI-IMAGES))/,
   /(?:^|[\s'"`(])patches\/(?:lib[\w-]*-cosmo\.patch|\*\.patch)/,
   // repo-rooted only: a test's own temp `path.join(root, 'patches')` is not the old location

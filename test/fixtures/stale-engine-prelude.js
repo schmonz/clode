@@ -10,7 +10,7 @@
 // or seconds+nanoseconds times (it predates txiki-sync-stat-identity.patch) and no strerror (it
 // predates txiki-strerror.patch), no globalThis.__tjs_timer_setref (it predates
 // txiki-timer-ref-global.patch) and no globalThis.__tjs_uname (it predates txiki-uname-global.patch) and no globalThis.__tjs_getrusage (it predates txiki-rusage-global.patch). It is NOT derived from the running engine, which grows a binding
-// every time a patch lands. test/bootstrap-engine-online.test.cjs asserts on every push that the
+// every time a patch lands. test/build/bootstrap-engine-online.test.cjs asserts on every push that the
 // REAL published slice still answers exactly SHAPE (it parses that line, so keep it one line of JSON).
 //
 // What a gate hears is node-shim's own CLODE_ENGINE_FLOOR_LOG (libexec/node-shim/internal/

@@ -155,7 +155,7 @@ test('every floor entry declares its build-host role, and every build-host exemp
       '__tjs_tls_write_all', '__tjs_addrconfig', '__tjs_dns_resolver', '__tjs_tls_session',
       '__tjs_getenv', '__tjs_connect_next_address', 'Uint8Array base64/hex']);
   // DecompressionStream (2026-11-27): libexec/unpack.cjs's stream codec, how the build host extracts the cosmocc zip
-  // without __tjs_zlib_sync (CI run 46018235655); test/unpack-build-host.test.cjs runs it on the bootstrap engine.
+  // without __tjs_zlib_sync (CI run 46018235655); test/build/unpack-build-host.test.cjs runs it on the bootstrap engine.
   assert.deepStrictEqual(floorFor('build-host').map((b) => b.name), ['__tjs_fs_sync', 'DecompressionStream', '__tjs_spawn_sync', 'tjs.engine.moduleMeta']);
   assert.throws(() => floorFor('shipped'), /unknown role/);
 });

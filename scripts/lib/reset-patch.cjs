@@ -1,7 +1,7 @@
 'use strict';
 // THE BUNDLE'S CELLSEGMENTER POOL RESETS, FORCED ON EVERY CALL -- a TEST-ONLY patch of a
 // carved graph (CellSegmenter phase 5, reset invisibility). Nothing under libexec/ may require
-// this file, and nothing a product build runs does: test/reset-patch.test.cjs guards that.
+// this file, and nothing a product build runs does: test/build/reset-patch.test.cjs guards that.
 //
 // WHAT THE RESETS ARE. Upstream 2.1.278's TUI holds its Bun.ant.CellSegmenter behind a wrapper
 // class (the carve's `Mf`, a minified name) whose pools only ever grow. The wrapper drops the

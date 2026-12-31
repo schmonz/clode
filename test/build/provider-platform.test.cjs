@@ -20,7 +20,7 @@
 // poisons every later darwin build of X. Same bug class as the templates cache key that
 // shipped a sha256 mismatch — a key missing a dimension that changes the content.
 //
-// Two layers, same doctrine as test/extract-bundle-format.test.cjs:
+// Two layers, same doctrine as test/build/extract-bundle-format.test.cjs:
 //
 //   1. SELF-CONTAINED (always runs): synthetic executable headers prove the detector
 //      names each platform from the bytes rather than from a filename or the host.
@@ -35,7 +35,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const ex = require('../libexec/extract-claude-js.cjs');
+const ex = require('../../libexec/extract-claude-js.cjs');
 
 // Real first bytes of each container. Mach-O 64 little-endian (arm64/x86_64 macOS),
 // ELF with its OSABI byte at e_ident[7], and PE/COFF's 'MZ'. Kept as literal bytes so
@@ -116,7 +116,7 @@ test('the real provider carves for THIS host, not another platform', (t) => {
 // x64 provider (CI 44443821699, RG-VERSION-SIMD). Built from test/fixtures/binfmt.cjs, so the
 // containers are whole, real-shaped executables, the fixture's PE signature at 0x80.
 test('containerHeader carries the platform and the arch of every container, a PE\'s Machine included', () => {
-  const bf = require('./fixtures/binfmt.cjs');
+  const bf = require('../fixtures/binfmt.cjs');
   const cases = [
     ['pe-x64', bf.pe({ machine: 0x8664 }), 'win32', 'x64'],
     ['pe-arm64', bf.pe({ machine: 0xaa64 }), 'win32', 'arm64'],
@@ -148,7 +148,7 @@ test('containerHeader carries the platform and the arch of every container, a PE
 // and Bun.revision from it, and the shim answers what the carve's prelude hands it. The minimiser carried the header but
 // not the banner, so every CI-built quaude answered a hand-written 1.4.0 (2026-12-07).
 test('providerFactsHeader carries the Bun banner and full revision; the bare container header does not', () => {
-  const bf = require('./fixtures/binfmt.cjs');
+  const bf = require('../fixtures/binfmt.cjs');
   const rev = '1ed812db0cf79f27b4196b0cfc59aacf93d349d9';
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-provbun-'));
   try {
@@ -179,7 +179,7 @@ test('preludeFor puts the provider\'s Bun ahead of the PRELUDE, and bun-shim ans
   assert.ok(prelude.endsWith(ex.PRELUDE) && prelude.startsWith('globalThis.__clodeProviderBun = '), prelude.slice(0, 120));
   const code = `${prelude.slice(0, prelude.length - ex.PRELUDE.length)}const B = require(process.argv[1]);`
     + 'process.stdout.write(JSON.stringify([B.version, B.revision, process.versions.bun]))';
-  const r = require('node:child_process').spawnSync(process.execPath, ['-e', code, path.join(__dirname, '..', 'libexec', 'bun-shim.cjs')], { encoding: 'utf8' });
+  const r = require('node:child_process').spawnSync(process.execPath, ['-e', code, path.join(__dirname, '../..', 'libexec', 'bun-shim.cjs')], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout), [bun.version, bun.revision, bun.version]);
 });

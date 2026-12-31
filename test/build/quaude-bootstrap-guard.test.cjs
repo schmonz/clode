@@ -10,14 +10,14 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { guardVerdict: canonicalGuardVerdict } = require('../libexec/update-guard.cjs');
-const CORPUS = require('./update-guard-corpus.cjs');
+const { guardVerdict: canonicalGuardVerdict } = require('../../libexec/update-guard.cjs');
+const CORPUS = require('../update-guard-corpus.cjs');
 
 const START = /\/\/ >>> guardVerdict.*>>>\s*\n/;
 const END = /\/\/ <<< guardVerdict <<</;
 
 function loadInlinedGuardVerdict() {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'libexec', 'quaude-bootstrap.mjs'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../..', 'libexec', 'quaude-bootstrap.mjs'), 'utf8');
   const startMatch = START.exec(src);
   assert.ok(startMatch, 'quaude-bootstrap.mjs: missing "// >>> guardVerdict ... >>>" marker');
   const startIdx = startMatch.index + startMatch[0].length;

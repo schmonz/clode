@@ -17,9 +17,9 @@
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const DEPS = path.join(__dirname, '..', 'deps');
+const DEPS = path.join(__dirname, '../..', 'deps');
 
 // PURE. pairs: [{ dir, manifest, lock }] already parsed.
 function scanAllowScripts(pairs) {
@@ -76,14 +76,14 @@ test('deps-install-scripts-approved: a bare-name approval also covers it', () =>
 
 // Two independently pinned minifiers. Updating one needs a review of the
 // resulting bundles before either side can follow the other.
-const { ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
+const { ESBUILD_PIN } = require('../../scripts/bundle-inputs-gate.cjs');
+const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
 
 guardTests(defineGuard({
   name: 'clode-esbuild-pin',
   read: () => ({
-    manifest: require('../deps/clode/package.json'),
-    lock: require('../deps/clode/package-lock.json'),
+    manifest: require('../../deps/clode/package.json'),
+    lock: require('../../deps/clode/package-lock.json'),
   }),
   scan({ manifest, lock }) {
     const pins = {

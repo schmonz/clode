@@ -50,7 +50,7 @@ const SHARED = path.join(tjsVendorParentDir(), 'txiki.js');
 // Both levers are worth nothing if the build can reach the end without applying them, so
 // the wiring is scanned as text — through defineGuard, so the scan is PROVEN able to fail
 // rather than merely green. scripts/build-tjs.cjs cannot be require()d: it runs a whole
-// engine build the moment it is loaded (see test/ccache.test.cjs's header).
+// engine build the moment it is loaded (see test/build/ccache.test.cjs's header).
 //
 // PURE: `src` is the already-read scripts/build-tjs.cjs text.
 function scanReproWiring({ src }) {
@@ -145,7 +145,7 @@ guardTests(reproWiringGuard);
 // different archives here, and two full engine builds with ZERO_AR_DATE=1 set produced
 // byte-identical `tjs` binaries (sha256 e9c5c7881971, twice).
 // The real thing: drive the actual source phase and look at the tree it produced. Against
-// a THROWAWAY copy-on-write copy, never the shared checkout — test/ccache.test.cjs already
+// a THROWAWAY copy-on-write copy, never the shared checkout — test/build/ccache.test.cjs already
 // uses this recipe, and mutating ~/.cache/clode/tjs-vendor here would race the one other
 // test file that legitimately owns that tree.
 // copyCheckout now lives in test/engine-build-harness.cjs — this was one of FOUR

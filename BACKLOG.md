@@ -80,7 +80,7 @@ Measured: `grep -n -i "mirror" libexec/inspect-claude-bundle.cjs`: seven anchors
 
 Everything clode does rests on the Bun container holding real JavaScript that `libexec/extract-claude-js.cjs` can lift
 out. If upstream embeds JSC bytecode instead, extraction stops being possible (QuickJS cannot load JSC bytecode, and it is
-undocumented and unstable). `test/bundle-shape.test.cjs` and `scripts/bundle-shape.mjs` are the tripwire and point here.
+undocumented and unstable). `test/build/bundle-shape.test.cjs` and `scripts/bundle-shape.mjs` are the tripwire and point here.
 
 Plan, in order: (1) find any published artifact still carrying JS (survey 2026-08-28: none. `@anthropic-ai/claude-code` is
 a wrapper over a per-platform binary only; `@anthropic-ai/claude-agent-sdk` ships unbundled JS but is a client that spawns
@@ -571,7 +571,7 @@ Measured: three builds of 25b1727f in scratch clones; the `clode-native` byte di
 
 The cold checkout requirement from 2026-09-20 now has a synchronous installer. scripts/build-tjs.cjs calls scripts/provision-bundle-inputs.cjs before the bundle input gate. POSIX uses the shell installer with txiki's pnpm lockfile and SHA-512 checks. Windows uses npm with exact planned versions and verifies the result. The esbuild pin is 0.28.1. The source phase separately checks the c-ares 1.34.9 commit in [engine pins](engine/PINS.md) and exports its sources for guest builds.
 
-The [build graph](docs/build.md) lists remaining Node steps. Windows still runs the engine script with Node. Prove that build under a bootstrap engine with Node absent from PATH and check cold provisioning in the same environment. Keep the split covered by test/runtimes/tjs/build-tjs-boot.test.cjs and the installer by test/provision-bundle-inputs.test.cjs and test/provision-bundle-inputs-npm.test.cjs.
+The [build graph](docs/build.md) lists remaining Node steps. Windows still runs the engine script with Node. Prove that build under a bootstrap engine with Node absent from PATH and check cold provisioning in the same environment. Keep the split covered by test/runtimes/tjs/build-tjs-boot.test.cjs and the installer by test/build/provision-bundle-inputs.test.cjs and test/build/provision-bundle-inputs-npm.test.cjs.
 
 Unmeasured. A cold Windows build without Node and cross-target builds with the new resolver remain open.
 
@@ -609,7 +609,7 @@ Measured: `grep -n 'writeFile(out' libexec/quaude-blobulate.js` finds line 628, 
 
 #### Smaller build-graph leftovers (2026-09-21)
 
-None is a correctness bug in what ships. (1) `defaultContext().engine` keys `.exe` off the HOST (`process.platform === 'win32' ? 'tjs.exe' : 'tjs'`) while `out` was re-keyed off the target; correct only because both Windows legs are MSVC-native, but a cross-built Windows engine would be refused by `checkOutputs`; one expression, wants a leg to prove it. (2) `checkInputs` throws before the trace-pushing try/catch, so a step refused on its inputs leaves no `build-trace.jsonl` entry. (3) Nothing sweeps a stale `.tjs.new-<pid>` if a build dies between staged copy and rename. (4) `entryPointGuard`'s `floor: 7` against 8 rules cannot bite. (5) `bundleOutputPaths` derives bundle names by regex out of `scripts/build-clode-main.mjs` but not the directory. (6) The `IDIOM` regex in `test/runtimes/tjs/build-tjs-boot.test.cjs` permits a trailing `#` comment no guarded site uses; a bare `node scripts/build-tjs.cjs` in `build-leg/action.yml` is caught only by gate 3 (`test/build-graph-ci.test.cjs`), so check its control still fires before narrowing either guard. (7) The mermaid blocks in `docs/build.md` were never rendered. (8) `BACKLOG.md:NNNN` line citations in code comments rot; cite headings. (9) A `pgrep -qf test/run.mjs` wait loop never terminates because the waiting shell's own command line contains the string; wait on a PID.
+None is a correctness bug in what ships. (1) `defaultContext().engine` keys `.exe` off the HOST (`process.platform === 'win32' ? 'tjs.exe' : 'tjs'`) while `out` was re-keyed off the target; correct only because both Windows legs are MSVC-native, but a cross-built Windows engine would be refused by `checkOutputs`; one expression, wants a leg to prove it. (2) `checkInputs` throws before the trace-pushing try/catch, so a step refused on its inputs leaves no `build-trace.jsonl` entry. (3) Nothing sweeps a stale `.tjs.new-<pid>` if a build dies between staged copy and rename. (4) `entryPointGuard`'s `floor: 7` against 8 rules cannot bite. (5) `bundleOutputPaths` derives bundle names by regex out of `scripts/build-clode-main.mjs` but not the directory. (6) The `IDIOM` regex in `test/runtimes/tjs/build-tjs-boot.test.cjs` permits a trailing `#` comment no guarded site uses; a bare `node scripts/build-tjs.cjs` in `build-leg/action.yml` is caught only by gate 3 (`test/build/build-graph-ci.test.cjs`), so check its control still fires before narrowing either guard. (7) The mermaid blocks in `docs/build.md` were never rendered. (8) `BACKLOG.md:NNNN` line citations in code comments rot; cite headings. (9) A `pgrep -qf test/run.mjs` wait loop never terminates because the waiting shell's own command line contains the string; wait on a PID.
 
 Measured: `scripts/build-graph.cjs:460` still reads `process.platform === 'win32' ? 'tjs.exe' : 'tjs'` for the engine path (2026-12-13).
 
@@ -767,7 +767,7 @@ Measured: `libexec/quaude-blobulate.js:363` `JSON.parse(dec.decode(mergedRaw))`,
 
 #### Concurrent extractors can still leave a sig naming the other's files (2026-11-21)
 
-`libexec/clode-extract.cjs` now extracts to temp names and renames into place, sig written last (held by `test/clode-extract.test.cjs`). Still open and narrower: two extractors finishing at the same instant can each rename their own files and write their own sig, so the last sig can briefly name the other's files. A per-entry lock would close it.
+`libexec/clode-extract.cjs` now extracts to temp names and renames into place, sig written last (held by `test/build/clode-extract.test.cjs`). Still open and narrower: two extractors finishing at the same instant can each rename their own files and write their own sig, so the last sig can briefly name the other's files. A per-entry lock would close it.
 
 Unmeasured. The residual window was reasoned from the code, never reproduced; two concurrent `clode build`s against a cold shared cache would exercise it.
 
@@ -840,7 +840,7 @@ Unmeasured. A CI fact from 2026-09-21; the latest ci-ccache line in a linux-x64-
 
 #### Suite flakes: shared vendor-checkout race, and one unexplained ccache mismatch (2026-09-19)
 
-One unnamed full-suite failure (2172 tests, 1 fail, two clean reruns) was lost to piping the suite through `tail`; always capture full TAP to a file. Candidate mechanism: eight test files touch the one shared vendor checkout (`build-tjs-no-node`, `ccache`, `hermetic-guard`, `esbuild-edge`, `tjs-darwin-poll-fixup`, `tjs-bytecode-regen`, `tjs-bytecode-e2e`, `tjs-reproducible-engine`), four drive the real source phase, which RESETS it (`git checkout` + `git clean`, then patches and about 45 fixups), and `node --test` runs files in parallel, so one file's reset lands inside another's read (seen: `deps/wurl` absent, `project(tjs LANGUAGES C CXX)`, `src/mod_fs_sync.c` missing). Not proven to be the same flake. Fix shape: give each resetting test its own copy (as `test/ccache.test.cjs` and `test/runtimes/tjs/tjs-bytecode-e2e.test.cjs` do via `copyCheckout`) rather than a lock; a cp walk is not a snapshot, so verify with whole logs over several runs. Separately, once on darwin/arm64 `CLODE_CCACHE_ENGINE_E2E=1` reported ccache serving different bytes than a cache-off compile for `deps/mimalloc/.../options.c.o` (off differed; cold and warm agreed); not reproduced in two reruns; `OBJECTS_EXPECTED_VOLATILE` must stay empty, so do not allowlist it. The cache-off phase runs first over a freshly copied tree and is the suspect.
+One unnamed full-suite failure (2172 tests, 1 fail, two clean reruns) was lost to piping the suite through `tail`; always capture full TAP to a file. Candidate mechanism: eight test files touch the one shared vendor checkout (`build-tjs-no-node`, `ccache`, `hermetic-guard`, `esbuild-edge`, `tjs-darwin-poll-fixup`, `tjs-bytecode-regen`, `tjs-bytecode-e2e`, `tjs-reproducible-engine`), four drive the real source phase, which RESETS it (`git checkout` + `git clean`, then patches and about 45 fixups), and `node --test` runs files in parallel, so one file's reset lands inside another's read (seen: `deps/wurl` absent, `project(tjs LANGUAGES C CXX)`, `src/mod_fs_sync.c` missing). Not proven to be the same flake. Fix shape: give each resetting test its own copy (as `test/build/ccache.test.cjs` and `test/runtimes/tjs/tjs-bytecode-e2e.test.cjs` do via `copyCheckout`) rather than a lock; a cp walk is not a snapshot, so verify with whole logs over several runs. Separately, once on darwin/arm64 `CLODE_CCACHE_ENGINE_E2E=1` reported ccache serving different bytes than a cache-off compile for `deps/mimalloc/.../options.c.o` (off differed; cold and warm agreed); not reproduced in two reruns; `OBJECTS_EXPECTED_VOLATILE` must stay empty, so do not allowlist it. The cache-off phase runs first over a freshly copied tree and is the suspect.
 
 Unmeasured. Repeated full-suite runs with distinct log files, and `CLODE_CCACHE_ENGINE_E2E=1` on darwin-arm64 (three engine builds, minutes), would name these.
 
@@ -912,9 +912,9 @@ Unmeasured. Which of the eight run in CI today; a skip-reason listing from CI wo
 
 #### Two provider resolvers, only one pinned (2026-09-13)
 
-`test/provider-resolve.cjs` resolves the pinned version exactly. `test/oracle-models.cjs`'s `resolveProviderBin()` is not pin-capped: with `CLODE_PROVIDER_BIN` unset it delegates to production's `resolveClaudeBin()`, i.e. whatever claude the operator runs today, so gates that stage through `stageProviderCli()` (e.g. `test/shim/shim-surface.test.cjs`) measure a different bundle on every box. `test/dep-closure.test.cjs`'s integration test is also not pin-locked. The symptom reads as a code regression (golden Bun-surface drift), which is why it keeps costing rounds. `test/run.mjs` exports a pinned `CLODE_PROVIDER_BIN` centrally, so only bare per-file runs hit it. Fix: make pin-resolution the only door for a test to obtain a provider, returning the pin or a SKIP naming both versions.
+`test/provider-resolve.cjs` resolves the pinned version exactly. `test/oracle-models.cjs`'s `resolveProviderBin()` is not pin-capped: with `CLODE_PROVIDER_BIN` unset it delegates to production's `resolveClaudeBin()`, i.e. whatever claude the operator runs today, so gates that stage through `stageProviderCli()` (e.g. `test/shim/shim-surface.test.cjs`) measure a different bundle on every box. `test/build/dep-closure.test.cjs`'s integration test is also not pin-locked. The symptom reads as a code regression (golden Bun-surface drift), which is why it keeps costing rounds. `test/run.mjs` exports a pinned `CLODE_PROVIDER_BIN` centrally, so only bare per-file runs hit it. Fix: make pin-resolution the only door for a test to obtain a provider, returning the pin or a SKIP naming both versions.
 
-Measured: `git grep -n "pinnedVersion" test/oracle-models.cjs test/dep-closure.test.cjs` finds nothing (2026-12-13).
+Measured: `git grep -n "pinnedVersion" test/oracle-models.cjs test/build/dep-closure.test.cjs` finds nothing (2026-12-13).
 
 #### `NATIVE_ONLY` holds a transient entry ('Organization policy') (2026-09-13)
 
@@ -932,9 +932,9 @@ Measured: two failures in that batch, both attempts, then no repro from a clean 
 
 #### A fresh worktree on the NFS share arrives with a `._*` AppleDouble sidecar beside every file (2026-11-20)
 
-A new git worktree under `.claude/worktrees/` on this NFS-mounted checkout held 999 `._*` files outside `.git` right after checkout. test/file-prefix-map.test.cjs and test/run.mjs's checkout guard then fail (a sidecar counted as a toolchain file; `build/._clode-...` reported as written into the checkout). The test now names AppleDouble sidecars as the cause; the checkout still needs `find . -name '._*' -not -path './.git/*' -delete`, and worktree creation has no sweep. The mount fix would remove the cause.
+A new git worktree under `.claude/worktrees/` on this NFS-mounted checkout held 999 `._*` files outside `.git` right after checkout. test/build/file-prefix-map.test.cjs and test/run.mjs's checkout guard then fail (a sidecar counted as a toolchain file; `build/._clode-...` reported as written into the checkout). The test now names AppleDouble sidecars as the cause; the checkout still needs `find . -name '._*' -not -path './.git/*' -delete`, and worktree creation has no sweep. The mount fix would remove the cause.
 
-Measured: test/file-prefix-map.test.cjs, failing in a fresh worktree then passing after the sweep, and red by name with a planted `._netbsd.toolchain.cmake` in its scripts/ listing (2026-11-20)
+Measured: test/build/file-prefix-map.test.cjs, failing in a fresh worktree then passing after the sweep, and red by name with a planted `._netbsd.toolchain.cmake` in its scripts/ listing (2026-11-20)
 
 #### Windows process-table claims have not run on a real Windows box (2026-11-19)
 
@@ -950,7 +950,7 @@ Measured: a `-p` turn of a quaude built from b4eb2f5 (darwin-arm64, 2.1.283 carv
 
 #### Four tests still let a global install choose their provider (2026-09-25)
 
-Tests that discover a provider through env then `scripts/find-provider.mjs`'s global npm root (not the pin) make the suite depend on what is installed globally. Four remain: `test/bun-graph.test.cjs` `providers()` (CJS-decode subjects exist only in the golden-shas store, 2.1.210/215/218; pin-scoped alone it would silently check nothing via `if (!checked) return`, so decide the CJS fixture first), `test/extract-bundle-format.test.cjs` `realProvider()` (either its subject is the pin, use `providerBin()`, or it is upstream and belongs to upstream-drift), and `test/graph-unserved-refs.test.cjs` and `test/make-min-provider.test.cjs` `providers()` (also add `resolveClaudeBin()` and want both CJS and split shapes on purpose). Closing each means pin-scoping through `test/provider-resolve.cjs` or documenting why the ambient discovery is intended.
+Tests that discover a provider through env then `scripts/find-provider.mjs`'s global npm root (not the pin) make the suite depend on what is installed globally. Four remain: `test/build/bun-graph.test.cjs` `providers()` (CJS-decode subjects exist only in the golden-shas store, 2.1.210/215/218; pin-scoped alone it would silently check nothing via `if (!checked) return`, so decide the CJS fixture first), `test/build/extract-bundle-format.test.cjs` `realProvider()` (either its subject is the pin, use `providerBin()`, or it is upstream and belongs to upstream-drift), and `test/build/graph-unserved-refs.test.cjs` and `test/build/make-min-provider.test.cjs` `providers()` (also add `resolveClaudeBin()` and want both CJS and split shapes on purpose). Closing each means pin-scoping through `test/provider-resolve.cjs` or documenting why the ambient discovery is intended.
 
 Measured: `git grep -l find-provider -- test` still lists all four tests (2026-12-13).
 
@@ -974,7 +974,7 @@ Measured: test/repro-verdicts.cjs still sets `REPRODUCIBLE_BASELINE = 2` and `UN
 
 #### guards-population's classifier is not comment-aware (2026-09-18)
 
-`test/guards-population.cjs`'s scanner-shaped classifier matches `.includes(` and `assert.match` in raw bytes, comments included, so header prose that quotes those shapes is mis-classified; the same false positive was fixed by rewording five times (including `test/esbuild-edge.test.cjs`'s header). Fix: classify over `stripComments()`'d source (`test/strip-comments.cjs`, already used by four tests). Going comment-aware may lower `UNMIGRATED_BASELINE`, and the ratchet requires a fall to be a deliberate re-cut, so do it and re-cut in the same change. Also still duplicated: the `tjsc` argv in the injected cmake COMMAND and `regenBytecodeArrays` (gated equal by `test/runtimes/tjs/bytecode-rule.test.cjs`); unify by having `--regen-only` drive `cmake --target clode_bytecode`, which touches the sparc CI path.
+`test/guards-population.cjs`'s scanner-shaped classifier matches `.includes(` and `assert.match` in raw bytes, comments included, so header prose that quotes those shapes is mis-classified; the same false positive was fixed by rewording five times (including `test/build/esbuild-edge.test.cjs`'s header). Fix: classify over `stripComments()`'d source (`test/strip-comments.cjs`, already used by four tests). Going comment-aware may lower `UNMIGRATED_BASELINE`, and the ratchet requires a fall to be a deliberate re-cut, so do it and re-cut in the same change. Also still duplicated: the `tjsc` argv in the injected cmake COMMAND and `regenBytecodeArrays` (gated equal by `test/runtimes/tjs/bytecode-rule.test.cjs`); unify by having `--regen-only` drive `cmake --target clode_bytecode`, which touches the sparc CI path.
 
 Unmeasured. Making the classifier comment-aware and re-cutting the baseline has not been tried; test/guards-population.test.cjs reads the baseline.
 
@@ -1017,7 +1017,7 @@ Unmeasured. Test 2 is live-render gated (CLODE_LIVE_RENDER=1, touches the Keycha
 
 2.1.250's chart/mermaid/highlight assets were REFERENCED AND UNSERVED in every target ever
 built, and no smoke caught it because those files are read only when something renders. We fixed
-the serving and added `test/graph-unserved-refs.test.cjs`, which asserts the rows are SERVED —
+the serving and added `test/build/graph-unserved-refs.test.cjs`, which asserts the rows are SERVED —
 but grep says nothing in `test/fidelity/` or elsewhere renders one. So the property that was
 actually broken is still unverified: a row can be present and wrong (truncated, mis-decompressed,
 wrong encoding) and every current gate stays green.
@@ -1119,7 +1119,7 @@ Measured: `grep -n "assert.match(man, /CLODE_" test/e2e/e2e-man.test.cjs` shows 
 
 #### Phase 4b follow-ups (2026-09-17)
 
-Filed with the hermeticity verifier (`tools/depscan/depscan.c`, `scripts/depscan-verdict.cjs`): (1) cache-hit legs now need a host C compiler for the depscan step, and the windows-arm64 generator question (an env-supplied cross compiler is invisible to the `build-depscan-host-native` guard); (2) static legs write no CI summary line; (3) `WAS_BLIND` in `test/depscan-legs.test.cjs` is declared rather than derived, so a leg silently gaining a cross-file is missed; (4) that file's source-scan gate has no `control()`; (5) three comment-stripping tokenizers exist (`test/strip-comments.cjs`, `test/source-scan.cjs`, a copy in `test/build-gates/lexical-code-mask.test.cjs`) with no map of which to use. Also, ELF detection rests only on `DT_RPATH`/`DT_RUNPATH`, so `-DCMAKE_SKIP_BUILD_RPATH=ON` would blind it with no test going red.
+Filed with the hermeticity verifier (`tools/depscan/depscan.c`, `scripts/depscan-verdict.cjs`): (1) cache-hit legs now need a host C compiler for the depscan step, and the windows-arm64 generator question (an env-supplied cross compiler is invisible to the `build-depscan-host-native` guard); (2) static legs write no CI summary line; (3) `WAS_BLIND` in `test/build/depscan-legs.test.cjs` is declared rather than derived, so a leg silently gaining a cross-file is missed; (4) that file's source-scan gate has no `control()`; (5) three comment-stripping tokenizers exist (`test/strip-comments.cjs`, `test/source-scan.cjs`, a copy in `test/build-gates/lexical-code-mask.test.cjs`) with no map of which to use. Also, ELF detection rests only on `DT_RPATH`/`DT_RUNPATH`, so `-DCMAKE_SKIP_BUILD_RPATH=ON` would blind it with no test going red.
 
 Unmeasured. None of the five was re-checked against current CI or code; the first release run after depscan landed would answer (1) and (2).
 
@@ -1314,7 +1314,7 @@ Unmeasured. Whether release.yml can verify an evidence record; needs a design fo
 
 #### One version, one place to edit it (user, 2026-08-30)
 
-The version is one fact in four places (`VERSION`, `package.json`, `package-lock.json` twice), bumped by hand each release; `test/version-single-source.test.cjs` asserts agreement rather than achieving it. package.json is `private: true`, so the npm-side version is metadata only. Preferred shape: one bump script that takes the new version, writes all four, and refuses a date that is not today (the "cut under the day it ships" rule is currently human memory); the existing test then checks the script ran. The alternative (stop mirroring, leave npm files inert) fights npm rewriting the lockfile. Decide on evidence of how often the lockfile regenerates here.
+The version is one fact in four places (`VERSION`, `package.json`, `package-lock.json` twice), bumped by hand each release; `test/build/version-single-source.test.cjs` asserts agreement rather than achieving it. package.json is `private: true`, so the npm-side version is metadata only. Preferred shape: one bump script that takes the new version, writes all four, and refuses a date that is not today (the "cut under the day it ships" rule is currently human memory); the existing test then checks the script ran. The alternative (stop mirroring, leave npm files inert) fights npm rewriting the lockfile. Decide on evidence of how often the lockfile regenerates here.
 
 Measured: `cat VERSION; grep version package.json package-lock.json`: the version appears in VERSION, package.json and twice in package-lock.json, four places (2026-12-13).
 

@@ -21,9 +21,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '../..');
 const ex = require(path.join(ROOT, 'libexec', 'extract-claude-js.cjs'));
-const FIX = path.join(__dirname, 'fixtures', 'doctor');
+const FIX = path.join(__dirname, '..', 'fixtures', 'doctor');
 const read = (name) => fs.readFileSync(path.join(FIX, name), 'latin1');
 
 // --- warnings splice: anchor matching on REAL minified neighborhoods ---------
@@ -520,7 +520,7 @@ test('patchRemoteControlUnavailable still supports the old inline shape (<=2.1.2
 // "embedded text asset is missing or corrupt". The patch wraps the IMPORT BINDINGS rather than
 // the readers, because the reader bodies are minified and rename every release while the import
 // statements name what they bind.
-const { patchEmbeddedAssetReader, transformGraph } = require('../libexec/extract-claude-js.cjs');
+const { patchEmbeddedAssetReader, transformGraph } = require('../../libexec/extract-claude-js.cjs');
 
 // The real 2.1.251 helper, verbatim (chunk-t0k3nmf2.js).
 const ASSET_CHUNK = 'import{readFileSync as o}from"fs";import{readFile as i}from"fs/promises";'
@@ -653,7 +653,7 @@ function evalPatched(src, globals, fsStub) {
 // shape under other names).
 const BUILTIN_DECISION_283 = 'var kt=(e,o,r)=>({module:e,scan:Tt(o,r),files:Nt(o)});var mLr="agents";'
   + 'var $K=(e,o,r)=>Xd()?kt(o,r(),e):{module:o,folder:e};import{join as Dg}from"path";';
-const { patchBuiltinPluginBundled } = require('../libexec/extract-claude-js.cjs');
+const { patchBuiltinPluginBundled } = require('../../libexec/extract-claude-js.cjs');
 
 test('BUILTIN-PLUGIN-BUNDLED: a built-in plugin takes the bundled branch, whatever Xd() says', () => {
   const [out, applied] = patchBuiltinPluginBundled(BUILTIN_DECISION_283);

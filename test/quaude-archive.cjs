@@ -13,7 +13,7 @@
 // prints the manifest, but only on a target this host can execute, which excludes every
 // cross-build. This reader has neither limitation.
 //
-// ONE COPY. This lived, character for character, in test/quaude-cross-blobulate.test.cjs and
+// ONE COPY. This lived, character for character, in test/build/quaude-cross-blobulate.test.cjs and
 // test/e2e/clode-native.test.cjs before it lived here.
 const assert = require('node:assert');
 const fs = require('node:fs');

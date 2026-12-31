@@ -18,7 +18,7 @@
 //
 // Left unsaid, the green reads as "newest Claude Code is fine". That is how a
 // capability gap becomes something we remember rather than something CI states, and
-// memory is what fails. So every green carries this note, and test/carve-gap-note.test.cjs
+// memory is what fails. So every green carries this note, and test/build/carve-gap-note.test.cjs
 // keeps it from being quietly dropped.
 export function carveGapNote({ pin, checked } = {}) {
   const versions = pin && checked

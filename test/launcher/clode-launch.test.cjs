@@ -37,7 +37,7 @@ test('selectVersion: newest wins, .tmp and non-executable files ignored', () => 
 });
 
 // A minimal ELF executable: the 64-byte header, one program header (PT_INTERP naming `interp`, or PT_LOAD when
-// interp is null) and the interpreter string. Built byte by byte, as test/upstream-format.test.cjs builds its
+// interp is null) and the interpreter string. Built byte by byte, as test/build/upstream-format.test.cjs builds its
 // containers, so the check is tested against the wire format. The two interpreters are the ones measured on 2.1.353.
 const MUSL = '/lib/ld-musl-x86_64.so.1';
 const GLIBC = '/lib64/ld-linux-x86-64.so.2';

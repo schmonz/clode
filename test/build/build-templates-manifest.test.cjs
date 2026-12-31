@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const {
   buildManifest, cleanTargetName, deriveVerified, deriveTag, stampRecipe,
   tjsPinFromPins, manifestTargets, collectInputs,
-} = require('../scripts/build-templates-manifest.mjs');
+} = require('../../scripts/build-templates-manifest.mjs');
 
 test('buildManifest computes sha256 + shape from engine files', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'bm-'));
@@ -150,7 +150,7 @@ test('buildManifest: compression is declared when set, absent otherwise; sha sta
 // canonical vocabulary or the manifest's engine field, they must move as one.
 // (Same lesson as the version bump surface: derive, never repeat.)
 test('the manifest engine name comes from the canonical vocabulary, not a second spelling', async () => {
-  const canon = require('../scripts/canonical-name.cjs');
+  const canon = require('../../scripts/canonical-name.cjs');
   const pin = '26.6.0-1a230d3';
   for (const leg of ['darwin-arm64', 'darwin-ppc', 'linux-x64-musl', 'windows-amd64', 'cosmo']) {
     assert.strictEqual(canon.engineName('tjs', leg, pin), `tjs-${cleanTargetName(leg)}-${pin}`,
@@ -158,7 +158,7 @@ test('the manifest engine name comes from the canonical vocabulary, not a second
   }
   // And the manifest source must actually CALL it — a passing equality above would
   // otherwise be satisfied by two copies that merely happen to agree today.
-  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts/build-templates-manifest.mjs'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../..', 'scripts/build-templates-manifest.mjs'), 'utf8');
   assert.match(src, /engine:\s*canon\.engineName\(/,
     'build-templates-manifest must call canon.engineName for the engine asset name');
   assert.doesNotMatch(src, /engine:\s*`tjs-\$\{/,
@@ -166,10 +166,10 @@ test('the manifest engine name comes from the canonical vocabulary, not a second
 });
 
 // --- Follow-up 5: blob packing (schema 2) ---------------------------------
-// The builder side of test/templates-blob-pack.test.cjs, which covers the
+// The builder side of test/build/templates-blob-pack.test.cjs, which covers the
 // consumer side. Kept here because packBlob/buildManifest live in this module.
 test('packBlob concatenates gzip members and records tiling offsets; buildManifest emits schema 2', async () => {
-  const { packBlob, buildManifest } = await import('../scripts/build-templates-manifest.mjs');
+  const { packBlob, buildManifest } = await import('../../scripts/build-templates-manifest.mjs');
   const zlib = require('node:zlib');
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-packblob-'));
@@ -206,7 +206,7 @@ test('packBlob concatenates gzip members and records tiling offsets; buildManife
 });
 
 test('buildManifest refuses a blob pack with a target missing its slice', async () => {
-  const { buildManifest } = await import('../scripts/build-templates-manifest.mjs');
+  const { buildManifest } = await import('../../scripts/build-templates-manifest.mjs');
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-packblob2-'));
   const f = path.join(dir, 'e');
@@ -218,7 +218,7 @@ test('buildManifest refuses a blob pack with a target missing its slice', async 
 });
 
 test('buildManifest without a blob still emits schema 1 (no offsets leak in)', async () => {
-  const { buildManifest } = await import('../scripts/build-templates-manifest.mjs');
+  const { buildManifest } = await import('../../scripts/build-templates-manifest.mjs');
   const os = require('node:os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-packblob3-'));
   const f = path.join(dir, 'e');
@@ -245,8 +245,8 @@ test('buildManifest without a blob still emits schema 1 (no offsets leak in)', a
 // so the two halves meet here.
 
 const { spawnSync } = require('node:child_process');
-const repo = path.resolve(__dirname, '..');
-const { recipe: engineRecipe, worktreeSource } = require('../scripts/engine-recipe.cjs');
+const repo = path.resolve(__dirname, '../..');
+const { recipe: engineRecipe, worktreeSource } = require('../../scripts/engine-recipe.cjs');
 
 function fakeInput(dir, name) {
   const f = path.join(dir, `${name}.bin`);

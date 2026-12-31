@@ -11,7 +11,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 
 let legsFor;
-test.before(async () => { ({ legsFor } = await import('../scripts/tjs-legs.mjs')); });
+test.before(async () => { ({ legsFor } = await import('../../scripts/tjs-legs.mjs')); });
 
 // The ONLY condition under which a leg may skip the dependency check.
 // checkHermeticDeps() has exactly one early return and this is it.
@@ -70,8 +70,8 @@ test('no leg config can reintroduce a host-tool-based skip', () => {
   // in prose is therefore not a violation; a call still is.
   const fs = require('node:fs');
   const path = require('node:path');
-  const { stripComments } = require('./strip-comments.cjs');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'build-tjs.cjs'), 'utf8');
+  const { stripComments } = require('../strip-comments.cjs');
+  const src = fs.readFileSync(path.join(__dirname, '../..', 'scripts', 'build-tjs.cjs'), 'utf8');
   const start = src.indexOf('function checkHermeticDeps');
   assert.ok(start > -1);
   const fn = stripComments(src.slice(start, src.indexOf('\n// CLODE_TJS_SMOKE=off', start)));
@@ -87,7 +87,7 @@ test('the host-tool sweep can still go red — a real call is caught through the
   // read, or a cross-file consultation must still be found after tokenizing,
   // including one hidden inside a string literal or a template literal (the
   // exact places test/strip-comments.cjs exists to preserve).
-  const { stripComments } = require('./strip-comments.cjs');
+  const { stripComments } = require('../strip-comments.cjs');
   const violations = [
     "  const out = runOut('otool', ['-L', enginePath]);",
     '  const out = runOut(`ldd ${enginePath}`);',

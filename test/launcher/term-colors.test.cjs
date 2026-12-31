@@ -10,7 +10,7 @@
 //       TERM=xterm-color, fresh HOME: byte-identical under TERM=xterm-256color), and a stream split at every byte;
 //   (c) the shim under tjs in a real pty: a 256-colour TERM gets the bytes host node writes, exactly; xterm-color
 //       gets them rewritten, with no 256-colour or 24-bit code left.
-// The built-quaude end-to-end is in test/quaude-build.test.cjs ("theme picker").
+// The built-quaude end-to-end is in test/build/quaude-build.test.cjs ("theme picker").
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

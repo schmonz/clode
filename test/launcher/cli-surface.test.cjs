@@ -14,7 +14,7 @@ const { SURFACE, CHECKOUT_ONLY_VERBS, renderHelp, parseArgv, surfaceFor } = requ
 // the one flag this whole phase exists for unasserted. Measured: mutating renderHelp's
 // `if (flags.length)` to `if (false)` removed --target and --out from the rendered help
 // and ALL FIVE active tests here stayed green (build's flags happen to be covered
-// incidentally by test/clode-build.test.cjs; fetch's --target was covered by nothing,
+// incidentally by test/build/clode-build.test.cjs; fetch's --target was covered by nothing,
 // anywhere). Flags, globals and env names are now in the loop, and the DOC TEXT is
 // checked too — against whitespace-collapsed help, so renderHelp's word wrap cannot
 // hide a missing description.

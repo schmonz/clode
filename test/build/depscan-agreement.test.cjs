@@ -8,22 +8,22 @@
 //
 // SKIPS ARE HONEST HERE, and deliberately so: this test can only run where
 // the host has both a native tool and a native binary. The cross-built and
-// Windows coverage this phase exists for lives in test/depscan.test.cjs,
+// Windows coverage this phase exists for lives in test/build/depscan.test.cjs,
 // which runs everywhere. A skip here is "this host cannot be the second
 // opinion", not "unverified".
 const { test } = require('node:test');
-const { userCacheDir } = require('./suite-home.cjs');
+const { userCacheDir } = require('../suite-home.cjs');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
-const { depscanExe } = require('./depscan-build.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { parseDepscan } = require('../scripts/depscan-verdict.cjs');
+const { depscanExe } = require('../depscan-build.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { parseDepscan } = require('../../scripts/depscan-verdict.cjs');
 
 function depsFromDepscan(file) {
   const r = spawnSync(depscanExe(), [file], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `depscan failed on ${file}: ${r.stderr}`);
   // Parse with the production parser, not an ad-hoc split('\n') — see the
-  // comment on scanFixture in test/depscan.test.cjs (CI run 35284845847):
+  // comment on scanFixture in test/build/depscan.test.cjs (CI run 35284845847):
   // Windows' text-mode stdout turns depscan's '\n' into '\r\n', and only
   // parseDepscan (which .trim()s each line, matching production) tolerates
   // that. Deps are flattened across slices deliberately: this compares
@@ -45,7 +45,7 @@ function have(cmd) {
 //
 // SKIPS ARE HONEST HERE, and deliberately so: this guard can only run where the host
 // has both a native tool and a native binary. The cross-built and Windows coverage
-// this phase exists for lives in test/depscan.test.cjs, which runs everywhere. A skip
+// this phase exists for lives in test/build/depscan.test.cjs, which runs everywhere. A skip
 // here is "this host cannot be the second opinion", not "unverified".
 const depscanAgreesWithNativeTool = defineGuard({
   name: 'depscan-agrees-with-native-tool',
@@ -115,7 +115,7 @@ const depscanAgreesWithNativeTool = defineGuard({
     // Examined = "one head-to-head comparison performed", not the dep count --
     // a statically-linked comparison target would legitimately report zero
     // deps on BOTH sides and that is still a complete, meaningful comparison,
-    // not a blind one (the same reasoning test/depscan-guard.test.cjs's
+    // not a blind one (the same reasoning test/build/depscan-guard.test.cjs's
     // "statically linked engine reads as EXAMINED, not BROKEN" regression
     // test made explicit for the sibling hermeticity guard).
     return { findings, examined: 1 };

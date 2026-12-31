@@ -16,9 +16,9 @@ const assert = require('node:assert');
 const {
   ccacheLauncher, applyCcacheArg, ccacheOptedOut,
   ccacheDecision, describeCcacheDecision, applyCcacheDecision, compilerFromCmakeArgs,
-} = require('../scripts/ccache-launcher.cjs');
-const { findTool } = require('../libexec/clode-hosttools.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+} = require('../../scripts/ccache-launcher.cjs');
+const { findTool } = require('../../libexec/clode-hosttools.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 // Task 2's own requires -- a real build, a real cache, a real diff. Nothing above this
 // line needed any of these; nothing below the PROOF tests should need anything else.
 const { spawnSync } = require('node:child_process');
@@ -26,12 +26,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
+const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
 const {
   copyCheckout, findBuildDir, listObjects, sha256Of, snapshotPhase,
-} = require('./engine-build-harness.cjs');
+} = require('../engine-build-harness.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../..');
 
 // A fixed base array, standing in for whatever scripts/build-tjs.cjs's own cmakeArgs
 // looked like the moment before this feature's one call site was added. Every "byte-

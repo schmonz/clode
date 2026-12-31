@@ -1,8 +1,8 @@
-// test/build-compose.test.cjs
+// test/build/build-compose.test.cjs
 const { test } = require('node:test');
 const assert = require('node:assert');
-const R = require('../libexec/build-report.cjs');
-const C = require('../libexec/build-compose.cjs');
+const R = require('../../libexec/build-report.cjs');
+const C = require('../../libexec/build-compose.cjs');
 
 function feed(composer, component, fn) {
   const lines = [];

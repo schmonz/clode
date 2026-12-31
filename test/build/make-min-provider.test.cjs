@@ -25,11 +25,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const SCRIPT = path.join(REPO, 'scripts', 'make-min-provider.cjs');
-const { isSplitBundle, providerPlatformOf } = require('../libexec/extract-claude-js.cjs');
-const { carveBlocks } = require('../libexec/bundle-carve.cjs');
-const { loadGraph, loadGraphFull } = require('../libexec/bun-graph.cjs');
+const { isSplitBundle, providerPlatformOf } = require('../../libexec/extract-claude-js.cjs');
+const { carveBlocks } = require('../../libexec/bundle-carve.cjs');
+const { loadGraph, loadGraphFull } = require('../../libexec/bun-graph.cjs');
 
 // Resolve providers the way the product does, then anything the fixtures know about.
 // Skips report WHERE they looked — a silent skip is how this class of bug survives.
@@ -42,13 +42,13 @@ function providers() {
   // run saw only the pre-split fixture store and the code-split branch (the one every current
   // leg minimises) was never exercised here. Not clode-resolve's resolveClaudeBin, which it used to
   // ask and which ends at PATH: the operator's own claude, any version (fidelity-matrix Task 7b).
-  for (const p of require('./provider-resolve.cjs').providers()) add(p);
+  for (const p of require('../provider-resolve.cjs').providers()) add(p);
   try {
     add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
       { encoding: 'utf8' }).trim());
   } catch { /* reported in the skip message */ }
   try {
-    const { VERSIONS, providerBin } = require('./golden-shas-lib.cjs');
+    const { VERSIONS, providerBin } = require('../golden-shas-lib.cjs');
     for (const v of VERSIONS) add(providerBin(v));
   } catch { /* fixture lib unavailable */ }
   return found;
@@ -76,7 +76,7 @@ function minimise(src) {
 // provider" on 2026-09-03. The CI log disproves it in the same run: the script minimised
 // a real 217MB win32 provider to 43MB and self-checked it ("entry B:/~BUN/root/cli,
 // platform win32"). Skipping win32 would have hidden a path that works.
-const { isBunContainer } = require('./provider-resolve.cjs');
+const { isBunContainer } = require('../provider-resolve.cjs');
 
 test('every provider minimises, and the result keeps its SHAPE', opts, (t) => {
   let ran = 0;
@@ -173,7 +173,7 @@ test('minimising REFUSES loudly on a non-provider rather than writing junk', () 
 // build and a real one carve different graphs and the difference is invisible until a leg dies —
 // which is exactly how loader 5 shipped broken in 2.1.251. The script now DERIVES its set from
 // the gate's LOADER_POLICY; this test pins bun-graph, the last un-derived copy, to it — read as
-// TEXT, the way test/scc-merge.test.cjs pins the node-shim transform.
+// TEXT, the way test/build/scc-merge.test.cjs pins the node-shim transform.
 test('ONE loader policy: what the minimiser keeps is what the carve serves', () => {
   // THREE FILES USED TO RESTATE THE SAME DECISION — bun-graph's loadAssetsFromBytes, this
   // script's KEEP literal, and (now) the carve's referenced-but-unserved gate. That decision
@@ -210,9 +210,9 @@ test('ONE loader policy: what the minimiser keeps is what the carve serves', () 
 // minimises unconditionally, so the platform half of the extract cache key was "unknown" for
 // exactly the providers CI builds from, and a linux carve and a darwin carve of the same version
 // still shared a key. That is the bug that shipped a darwin quaude unable to read the login
-// Keychain (see test/provider-platform.test.cjs); the cache key was fixed, this half was not.
+// Keychain (see test/build/provider-platform.test.cjs); the cache key was fixed, this half was not.
 test('a minimised provider still reports the platform it was carved from', opts, () => {
-  const { providerPlatformOf } = require('../libexec/extract-claude-js.cjs');
+  const { providerPlatformOf } = require('../../libexec/extract-claude-js.cjs');
   for (const bin of PROVIDERS) {
     const before = providerPlatformOf(bin);
     if (!before) continue;               // already-minimised or synthetic input: nothing to carry
@@ -222,7 +222,7 @@ test('a minimised provider still reports the platform it was carved from', opts,
       + 'extract cache key cannot tell two platforms apart');
     // ... and EVERY fact the build reads out of the binary (providerFacts: the arch, whose PE Machine sits past the
     // first 64 bytes; the Bun, whose banner sits deep in the runtime), not only the platform.
-    const { providerFacts } = require('../libexec/extract-claude-js.cjs');
+    const { providerFacts } = require('../../libexec/extract-claude-js.cjs');
     assert.deepStrictEqual(providerFacts(out), providerFacts(bin), `${bin}: minimising lost a provider fact`);
     // ... and the result must still decode, i.e. the header prefix did not disturb the layout.
     // A split provider decodes as a graph; a CJS one has no Bun trailer and carves instead.
@@ -273,7 +273,7 @@ const NO_ZSTD_PROBE = `
 `;
 test('a minimised provider carves with NO zstd anywhere, to the SAME assets', opts, () => {
   const BG = path.join(REPO, 'libexec', 'bun-graph.cjs');
-  const { loadAssets: loadAssetsHere } = require('../libexec/bun-graph.cjs');
+  const { loadAssets: loadAssetsHere } = require('../../libexec/bun-graph.cjs');
   for (const bin of PROVIDERS) {
     if (!isSplitBundle(bin)) continue;            // pre-split providers embed no zstd rows
     const { out } = minimise(bin);

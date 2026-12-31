@@ -6,8 +6,8 @@
  *
  * This is a PARALLEL entry point. It does not touch `npm test` (test/run.mjs).
  *
- *   node scripts/engine-test.mjs test/jsutil.test.cjs [...]
- *   node scripts/engine-test.mjs --compare test/jsutil.test.cjs
+ *   node scripts/engine-test.mjs test/build/jsutil.test.cjs [...]
+ *   node scripts/engine-test.mjs --compare test/build/jsutil.test.cjs
  */
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';

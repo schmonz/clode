@@ -50,7 +50,7 @@ test('this guard names its production module by a literal that still exists', ()
 // never ~/.local/share/clode or anything a guard here could write to (nothing does —
 // every read() is read-only). Every GUARD 2/3/4 control() below instead writes to a
 // FIXED path under os.tmpdir(), overwritten fresh on every call and never deleted —
-// this is NOT the same pattern as test/dep-closure.test.cjs's own fakeNm()/
+// this is NOT the same pattern as test/build/dep-closure.test.cjs's own fakeNm()/
 // fakeLockfile() helpers, which mkdtempSync a fresh unique directory per call and
 // fs.rmSync it in the CALLING TEST's own `finally`. control() has no such lifecycle
 // hook (checkControl() calls it and immediately scans the result; nothing runs
@@ -394,7 +394,7 @@ guardTests(guard3);
 // GUARD 4 — computeDepClosure: a dependency that does not reach quaude at all.
 // ==========================================================================
 // The duplication-audit-§1 regression this whole family replaces, in miniature
-// (test/dep-closure.test.cjs's own header comment): a package.json dependency that
+// (test/build/dep-closure.test.cjs's own header comment): a package.json dependency that
 // is not actually installed under node_modules must fail the BUILD loud, not surface
 // later as a runtime "Cannot find module".
 

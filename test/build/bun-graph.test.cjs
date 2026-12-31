@@ -21,12 +21,12 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { BUNFS } = require('../libexec/extract-claude-js.cjs');
+const { BUNFS } = require('../../libexec/extract-claude-js.cjs');
 const { execFileSync } = require('node:child_process');
 
-const REPO = path.join(__dirname, '..');
-const bunGraph = require('../libexec/bun-graph.cjs');
-const { census, rngBias, assertCensus, firstSighting, intRng } = require('./shape-census.cjs');
+const REPO = path.join(__dirname, '../..');
+const bunGraph = require('../../libexec/bun-graph.cjs');
+const { census, rngBias, assertCensus, firstSighting, intRng } = require('../shape-census.cjs');
 const {
   decodeBunGraph, loadGraphFromBytes, loadGraphFull, loadAssetsFromBytes, TRAILER, MODULE_FORMAT, LOADER,
 } = bunGraph;
@@ -567,7 +567,7 @@ test('a decoder that runs and fails surfaces its stderr', stderrOpts, () => {
 // the real zstd, except that any decode NOT given `-o <file>` dies with that error 70 — so it
 // holds on every POSIX leg, not just on the ~1-in-5 Windows run that happens to hit it.
 function realZstdPath() {
-  return require('../libexec/clode-hosttools.cjs').findTool('zstd', { env: process.env });
+  return require('../../libexec/clode-hosttools.cjs').findTool('zstd', { env: process.env });
 }
 function writeFake(name, body) {
   const fake = path.join(scratch(), name);
@@ -698,7 +698,7 @@ function providers() {
     add(out);
   } catch { /* no provider on this box; reported by the skip message */ }
   try {
-    const { VERSIONS, providerBin } = require('./golden-shas-lib.cjs');
+    const { VERSIONS, providerBin } = require('../golden-shas-lib.cjs');
     for (const v of VERSIONS) add(providerBin(v));
   } catch { /* fixture lib unavailable */ }
   return found;
@@ -745,7 +745,7 @@ test('a CJS bundle decodes to the same entry bytes clode carves today', provOpts
   // The safety property for every currently-working user: bringing the table-driven
   // decoder in must not disturb the carve path. The decoded module is exactly the
   // wrapper plus the body carveBlocks returns.
-  const { carveBlocks } = require('../libexec/bundle-carve.cjs');
+  const { carveBlocks } = require('../../libexec/bundle-carve.cjs');
   const PRE = '// @bun @bytecode @bun-cjs\n(function(exports, require, module, __filename, __dirname) {';
   let checked = 0;
   for (const bin of PROVIDERS) {
@@ -907,7 +907,7 @@ test('UTF8-REPLACEMENT: invalid bytes decode by the WHATWG rule, as Node\'s Text
 });
 
 test('UTF8-REPLACEMENT: the same strings under tjs', (t) => {
-  const { skipUnlessTjs, runLoader } = require('./node-shim-helper.cjs');
+  const { skipUnlessTjs, runLoader } = require('../node-shim-helper.cjs');
   if (skipUnlessTjs(t)) return;
   const corpus = utf8Corpus();
   const want = corpus.map((b) => cps(new TextDecoder().decode(new Uint8Array(b))));

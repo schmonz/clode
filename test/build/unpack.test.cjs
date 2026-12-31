@@ -12,12 +12,12 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
-const helper = require('./node-shim-helper.cjs');
-const unpack = require('../libexec/unpack.cjs');
-const { packTar } = require('../scripts/tar-pack.cjs');
-const { makeZip } = require('./archive-fixtures.cjs');
+const helper = require('../node-shim-helper.cjs');
+const unpack = require('../../libexec/unpack.cjs');
+const { packTar } = require('../../scripts/tar-pack.cjs');
+const { makeZip } = require('../archive-fixtures.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const POSIX = process.platform !== 'win32';   // modes and symlinks are POSIX facts
 const tmp = (tag) => fs.mkdtempSync(path.join(os.tmpdir(), `clode-unpack-${tag}-`));
 

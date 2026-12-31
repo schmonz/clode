@@ -1,7 +1,7 @@
 'use strict';
 // A host path put into a Bash tool command goes through shellPath (test/tool-driver.cjs) (2026-12-08).
 //
-// WHAT WAS WRONG. test/quaude-naude-updateguard.test.cjs built `touch ${markerOk}` with a bare host path. The Bash
+// WHAT WAS WRONG. test/build/quaude-naude-updateguard.test.cjs built `touch ${markerOk}` with a bare host path. The Bash
 // tool's shell is a POSIX shell everywhere (Git Bash on Windows), so on windows-latest D:\a\_temp\... lost its
 // backslashes to escape processing and the marker landed elsewhere: the benign row failed (ci 48081381926), and the
 // "denied: the marker does not exist" row passed without proving anything.

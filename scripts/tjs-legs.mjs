@@ -559,7 +559,7 @@ const LEGS = [
     // and we genuinely cannot produce the artifact at all. That edit is left to
     // the maintainer ON PURPOSE: dropping `publish` removes haiku-x64 from
     // publishedRunTargets(), which requires matching edits to the golden lists
-    // in test/runtimes/tjs/tjs-legs.test.cjs and test/asset-name-parity.test.cjs.
+    // in test/runtimes/tjs/tjs-legs.test.cjs and test/build/asset-name-parity.test.cjs.
   },
   { leg: 'openindiana-amd64', os: 'ubuntu-latest', 'guest-platform': 'openindiana',
     // PROVEN floor (probe run 29154489921, 2026-07-11) — oldest vmactions

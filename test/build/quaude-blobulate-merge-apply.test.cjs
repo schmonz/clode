@@ -15,7 +15,7 @@
 // worker's OWN build-report protocol lines off stdout: 'merge' finishing with the expected
 // count, then 'compile' being PLANNED with a total that reflects the POST-merge doc.order
 // (one longer than the pre-merge order — one synthetic module per merged group, same
-// invariant test/quaude-blobulate-report.test.cjs pins with a hand-built Composer sequence). If
+// invariant test/build/quaude-blobulate-report.test.cjs pins with a hand-built Composer sequence). If
 // the apply-back silently did nothing, 'compile' would be planned from the UNMERGED,
 // shorter order instead.
 const test = require('node:test');
@@ -24,11 +24,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
-// The exact fixture test/graph-scc-merge.test.cjs uses for the SAME cycle shape upstream
+// The exact fixture test/build/graph-scc-merge.test.cjs uses for the SAME cycle shape upstream
 // Claude Code 2.1.248+ emits (A statically imports B, B reaches back with
 // import.meta.require("A")) — reused rather than re-invented so a divergence in the driver's
 // own understanding of "a cycle" cannot silently make both tests agree on the wrong thing.

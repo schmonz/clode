@@ -242,7 +242,7 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
     ['provider-resolve.cjs', /`the pinned provider \$\{[^}]+\} does not run here as native/],
     ['provider-resolve.cjs', /`no provider binary resolved: /],
     ['native-oracle.test.cjs', /'no native claude: the pinned provider does not run here as native/],
-    ['provider-platform.test.cjs', /'no provider binary resolved \(set CLODE_CLAUDE_BIN\)'/],
+    ['build/provider-platform.test.cjs', /'no provider binary resolved \(set CLODE_CLAUDE_BIN\)'/],
   ]) {
     const m = re.exec(read(file));
     assert.ok(m, `${file} no longer gives its native-absent reason in the shape the stamp keys on`);
@@ -377,10 +377,10 @@ test('NO_ENGINE_SKIP is what the tests that need an engine say, read from the tr
   for (const [file, re] of [
     ['e2e/borrowed-login.test.cjs', /'(needs an engine and [^']+)'/],
     ['built-binary.cjs', /skip: '(no tjs engine binary [^']+)'/],
-    ['graph-runner.test.cjs', /'(no engine: neither [^']+)'/],
+    ['build/graph-runner.test.cjs', /'(no engine: neither [^']+)'/],
     ['../libexec/clode-extract.cjs', /'(need the engine\\'s own report[^']*)/],
     ['guard-subcommands-gate.test.cjs', /'(no tjs engine [^']+)'/],
-    ['inspect.test.cjs', /'(no tjs engine to stage [^']+)/],
+    ['build/inspect.test.cjs', /'(no tjs engine to stage [^']+)/],
     ['oracle-binaries.test.cjs', /'(no tjs binary [^']+)'/],
     ['fidelity/rg-differential.test.cjs', /unavailable: `(no quaude built [^`]*\$\{q\.skip\}\))`/],
   ]) {

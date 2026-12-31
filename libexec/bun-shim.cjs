@@ -40,7 +40,7 @@
 // deliberate: BUN_BUILTINS is assembled in two places ('bun:ffi' in its literal,
 // 'bun:sqlite' attached afterward), so the names have no single readable home
 // down there. Now they have one up here, the tables are keyed off it, and
-// test/dep-closure.test.cjs asserts the tables and this list agree — so a
+// test/build/dep-closure.test.cjs asserts the tables and this list agree — so a
 // new stub cannot appear without being declared, and this cannot drift from what
 // the shim really intercepts.
 const PROVIDES = {
@@ -3262,7 +3262,7 @@ module.exports.__bunFFI = BUN_BUILTINS['bun:ffi'];
 // Object.keys() of the tables: clode's dep-closure gate reads that same literal
 // out of this file's TEXT — it has no interpreter to spare (see PROVIDES). Both
 // consumers therefore read one list, so what a running shim reports and what the
-// gate believes cannot disagree. test/dep-closure.test.cjs keeps the list
+// gate believes cannot disagree. test/build/dep-closure.test.cjs keeps the list
 // honest against the tables it names.
 module.exports.__hostModules = PROVIDES.hostModules;        // external npm modules we stub
 module.exports.__bunBuiltins = PROVIDES.bunBuiltins;        // bun: modules we resolve
@@ -3277,7 +3277,7 @@ module.exports._bunOptionTables = { tables: BUN_OPTION_TABLES, inert: _BUN_INERT
 module.exports._bunTlsKeys = { honoured: BUN_TLS_HONOURED, falseIsUnset: BUN_TLS_FALSE_IS_UNSET, refused: BUN_TLS_REFUSED };
 module.exports.warnAppletSkew = warnAppletSkew;
 module.exports.awaitSkewProbe = awaitSkewProbe;
-module.exports._markSnapshotProbed = _markSnapshotProbed;   // for test/extract-hooks.test.cjs
+module.exports._markSnapshotProbed = _markSnapshotProbed;   // for test/build/extract-hooks.test.cjs
 module.exports.CLODE_SHADOWS = CLODE_SHADOWS;
 module.exports.RG_PATH = RG_PATH;               // quaude's own rg path, stated once above (test/shim/bun-shim-which.test.cjs, rg-differential)
 globalThis.Bun = globalThis.Bun || module.exports;   // ensure global even if required directly

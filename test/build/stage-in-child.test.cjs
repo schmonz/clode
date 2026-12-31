@@ -19,9 +19,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { tjsPath } = require('./node-shim-helper.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
 
-const ENTRY = path.join(__dirname, '..', 'libexec', 'clode-main.cjs');
+const ENTRY = path.join(__dirname, '../..', 'libexec', 'clode-main.cjs');
 
 const PRELOAD = `
 'use strict';
@@ -81,8 +81,8 @@ test('clode build extracts in a child process, never in the builder, and the chi
 // judge THOSE and not re-read the file. A stand-in cli.cjs whose bytes name an unknown package
 // proves which one it judged: the child's answer (no names) passes, the file would fail.
 test('the dep-closure gate judges the staging child\'s scan, not the staged file, and throws the child\'s scan error', () => {
-  const { assertNoUnknownBareSpecifiers } = require('../libexec/clode-build.cjs');
-  const libexec = path.join(__dirname, '..', 'libexec');
+  const { assertNoUnknownBareSpecifiers } = require('../../libexec/clode-build.cjs');
+  const libexec = path.join(__dirname, '../..', 'libexec');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-in-child-scan-'));
   try {
     const cli = path.join(tmp, 'cli.cjs');
@@ -105,9 +105,9 @@ test('the dep-closure gate judges the staging child\'s scan, not the staged file
 // AND ALWAYS THE CLODE ENTRY, never argv[1]: clode-build runs in-process inside node:test files
 // (and the naude path), and relaunching argv[1] re-ran the TEST FILE as the "staging child",
 // recursively — the suite went 4,216 -> 111,898 tests with 68,283 failures (2026-11-22).
-const CLODE_MAIN = path.join(__dirname, '..', 'libexec', 'clode-main.cjs');
+const CLODE_MAIN = path.join(__dirname, '../..', 'libexec', 'clode-main.cjs');
 test('stageRelaunchArgv: the target is the clode entry, launched as this process was', () => {
-  const { stageRelaunchArgv } = require('../libexec/clode-build.cjs');
+  const { stageRelaunchArgv } = require('../../libexec/clode-build.cjs');
   const proc = { execPath: '/n/node', execArgv: ['--stack-size=4000', '--test', '--test-name-pattern=x', '--require', '/p.cjs', '--watch'],
     argv: ['/n/node', '/c/some.test.cjs'] };
   assert.deepStrictEqual(stageRelaunchArgv({ __clodeLauncherArgv: ['/t/tjs', 'run', '/c/loader.cjs'], __clodeEntry: '/c/clode-main.cjs' }, proc),
@@ -120,7 +120,7 @@ test('stageRelaunchArgv: the target is the clode entry, launched as this process
 // THE RATCHET, in-process from THIS node:test file, whose argv[1] is this file: the real globals
 // must still relaunch clode's entry.
 test('in-process from a node:test file, the staging child is clode-main.cjs, not the test file', () => {
-  const { stageRelaunchArgv } = require('../libexec/clode-build.cjs');
+  const { stageRelaunchArgv } = require('../../libexec/clode-build.cjs');
   const argv = stageRelaunchArgv();
   assert.strictEqual(argv[argv.length - 1], CLODE_MAIN, JSON.stringify(argv));
   assert.ok(!argv.includes(__filename) && !argv.includes(process.argv[1]),
@@ -128,7 +128,7 @@ test('in-process from a node:test file, the staging child is clode-main.cjs, not
 });
 
 test('recursion stop: a staging child refuses to start another, by name', async () => {
-  const { stageInChild, STAGE_CHILD_REFUSAL } = require('../libexec/clode-build.cjs');
+  const { stageInChild, STAGE_CHILD_REFUSAL } = require('../../libexec/clode-build.cjs');
   globalThis.__clodeStageChild = true;
   try {
     // a Promise: the builder's loop (and its spinner) must keep running while a child stages; a spawnSync here
@@ -150,7 +150,7 @@ test('clode build under `tjs run loader.cjs` stages in a child the same way (the
   try {
     const provider = path.join(tmp, 'claude');
     fs.writeFileSync(provider, 'not a provider\n', { mode: 0o755 });
-    const loader = path.join(__dirname, '..', 'libexec', 'node-shim', 'loader.cjs');
+    const loader = path.join(__dirname, '../..', 'libexec', 'node-shim', 'loader.cjs');
     const r = spawnSync(tjs, ['run', loader, ENTRY, 'build', '--out', path.join(tmp, 'q')], {
       encoding: 'utf8',
       env: {
@@ -171,7 +171,7 @@ test('clode build under `tjs run loader.cjs` stages in a child the same way (the
 // A stray CLODE_STAGE_REQUEST used to turn ANY invocation into a silent staging child that
 // wrote <path>.result.json and exited. Only request.json in a clode-stage-* temp dir counts.
 test('a stray CLODE_STAGE_REQUEST is refused by name, and nothing is written beside it', () => {
-  const { isStageRequestPath } = require('../libexec/clode-build.cjs');
+  const { isStageRequestPath } = require('../../libexec/clode-build.cjs');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'stage-in-child-stray-'));
   const ours = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-stage-'));
   try {
@@ -198,7 +198,7 @@ test('a stray CLODE_STAGE_REQUEST is refused by name, and nothing is written bes
 // the failure. 2026-11-25: clode 0.20261125.1 (released with 2.1.330) met a fetched 2.1.332, ran five minutes on NetBSD
 // and died on an internal dep-closure message that never mentioned the version gap.
 test('versionSkew: newer x.y.z only; unknown, equal, older or not-a-version says nothing', () => {
-  const { versionSkew } = require('../libexec/clode-build.cjs');
+  const { versionSkew } = require('../../libexec/clode-build.cjs');
   assert.match(versionSkew('2.1.330', '2.1.332'), /released with Claude Code 2\.1\.330; 2\.1\.332 is newer .*'clode fetch claude 2\.1\.330'/);
   assert.match(versionSkew('2.1.330', '2.2.0'), /2\.2\.0 is newer/);
   for (const [a, b] of [['2.1.332', '2.1.332'], ['2.1.332', '2.1.330'], ['2.1.330', 'claude-1a2b'], [null, '2.1.332'], ['2.1.330', undefined]]) {
@@ -209,7 +209,7 @@ test('versionSkew: newer x.y.z only; unknown, equal, older or not-a-version says
 test('clode build of an upstream newer than its pin says so before extracting, and beside the failure', (t) => {
   const tjs = tjsPath();
   if (!tjs) { t.skip('no tjs binary (CLODE_TJS or build/tjs/tjs): the build refuses before staging without one'); return; }
-  const { builtForUpstream } = require('../libexec/clode-build.cjs');
+  const { builtForUpstream } = require('../../libexec/clode-build.cjs');
   const pin = builtForUpstream();
   const newer = pin.replace(/\d+$/, (n) => String(Number(n) + 1));
   for (const [version, expectNotice] of [[newer, true], [pin, false]]) {

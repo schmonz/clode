@@ -9,7 +9,7 @@
 // lever for exactly that and appeared NOWHERE in this repo.
 //
 // EVERY BRANCH IS EXERCISED HERE, including the ones this host cannot reach — same shape as
-// test/ar-determinism.test.cjs, and for the same reason: the compiler that needs the OTHER
+// test/build/ar-determinism.test.cjs, and for the same reason: the compiler that needs the OTHER
 // answer (MSVC's cl, which has /PATHMAP and no -ffile-prefix-map) is on a leg with no
 // hardware here.
 const { test } = require('node:test');
@@ -23,8 +23,8 @@ const {
   filePrefixMapOptedOut, prefixMapFlags, probeFilePrefixMap, filePrefixMapDecision,
   describeFilePrefixMapDecision, applyFilePrefixMapDecision, resolveCompiler, expandMappings,
   probeOsoPrefix, osoPrefixDecision, describeOsoPrefixDecision, applyOsoPrefixDecision,
-} = require('../scripts/file-prefix-map.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+} = require('../../scripts/file-prefix-map.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 const MAPPINGS = [['/tmp/b/build', BUILD_SENTINEL], ['/tmp/b/src', SOURCE_SENTINEL]];
 
@@ -264,7 +264,7 @@ test('scripts/file-prefix-map.cjs is ENGINE RECIPE SOURCE', async () => {
   // It decides what compiler flags the engine is built with. Edit it and the engine's bytes
   // change, so a cache keyed on the recipe must invalidate. Same argument that put
   // scripts/ccache-launcher.cjs and scripts/ar-determinism.cjs in the list.
-  const { FILES } = await import('../scripts/engine-recipe.cjs');
+  const { FILES } = await import('../../scripts/engine-recipe.cjs');
   assert.ok(FILES.includes('scripts/file-prefix-map.cjs'),
     'a build-flag decision outside the recipe means the tjs cache can restore an engine '
     + 'built by a different recipe than the one in the tree');
@@ -560,7 +560,7 @@ test('THE CROSS ARGV GOES THROUGH BYTE-IDENTICAL -- the real one, from the faile
 test('EVERY toolchain file that carries _INIT flags is covered, darwin floors included', () => {
   // Data-driven off the directory, not a hand-written list: an eighth toolchain file added
   // next month is covered the day it lands, which is the only way this pin survives.
-  const dir = path.join(__dirname, '..', 'scripts');
+  const dir = path.join(__dirname, '../..', 'scripts');
   const files = fs.readdirSync(dir).filter((f) => f.endsWith('.toolchain.cmake')).sort();
   // An AppleDouble `._x.toolchain.cmake` (a macOS xattr sidecar, written beside every file of a
   // checkout on a share that cannot hold xattrs) is not a toolchain file, and it doubled this
@@ -688,7 +688,7 @@ function scanFilePrefixMapWiring({ src }) {
 
 const wiringGuard = defineGuard({
   name: 'build-path-mapping-wiring',
-  read: () => ({ src: fs.readFileSync(path.join(__dirname, '..', 'scripts/build-tjs.cjs'), 'utf8') }),
+  read: () => ({ src: fs.readFileSync(path.join(__dirname, '../..', 'scripts/build-tjs.cjs'), 'utf8') }),
   scan: scanFilePrefixMapWiring,
   // Ten independent facts in one named file — the exact measured count.
   floor: 10,

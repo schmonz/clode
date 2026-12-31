@@ -10,7 +10,7 @@
 // engine derives only the url). The runner always had both; quaude's blob had neither, and node-shim's path.resolve
 // quietly turned the undefined into a cwd-relative path until it learned node's argument checks (2026-11-25): then
 // 2.1.332's builtin-hooks home, `resolve(import.meta.dirname,"../../../../../..")`, threw in every interactive
-// quaude (test/fidelity/debug-log-interactive.test.cjs). test/module-meta.test.cjs holds both hosts to this.
+// quaude (test/fidelity/debug-log-interactive.test.cjs). test/build/module-meta.test.cjs holds both hosts to this.
 function moduleMeta(name) {
   const abs = /^[/\\]/.test(name) || /^[A-Za-z]:/.test(name);
   const url = abs ? 'file://' + (name[0] === '/' ? '' : '/') + name.replace(/\\/g, '/') : null;

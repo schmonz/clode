@@ -7,7 +7,7 @@
 //
 // NOT THE BYTES. That judge also compares digests, but npm is what records them, and no npm fills this checkout: the
 // digests laid here are the pins' own. The script checks each tarball as it unpacks it, and that npm's digests are
-// judged is test/provision-bundle-inputs-npm.test.cjs. A package edited in place afterwards is seen by neither.
+// judged is test/build/provision-bundle-inputs-npm.test.cjs. A package edited in place afterwards is seen by neither.
 //
 // FLOOR: 7 (the packages src/js/** imports by itself). CONTROL: three pins, one installed at a newer version, as npm
 // leaves it, and one with a nested copy. Each is a finding of its own, by the test below.

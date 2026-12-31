@@ -17,7 +17,7 @@
 #
 # ONE IMPLEMENTATION. On POSIX TJS__PATHSEP is '/', so the added test is the same test and nothing changes there.
 #
-# Guarded by test/runtimes/tjs/engine-module-index.test.cjs and test/import-meta-graph.test.cjs, which import relative names and
+# Guarded by test/runtimes/tjs/engine-module-index.test.cjs and test/build/import-meta-graph.test.cjs, which import relative names and
 # run on the Windows suite row. modules.c's normalizer only, which no other patch touches; order-independent.
 --- a/src/modules.c
 +++ b/src/modules.c

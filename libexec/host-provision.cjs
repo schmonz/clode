@@ -41,7 +41,7 @@ const cpaths = require('./clode-paths.cjs');
 // 4-byte XXH64 content checksum, and the plaintext is FOUR TIMES the frame's length — so
 // echoing the input, truncating, or emitting a payload verbatim cannot produce it either.
 // Any conforming zstd decompressor turns these 25 bytes into exactly that 100-byte string.
-// test/host-provision.test.cjs asserts the not-RAW and larger-than-the-frame properties, so
+// test/build/host-provision.test.cjs asserts the not-RAW and larger-than-the-frame properties, so
 // a future edit cannot quietly weaken it back.
 const ZSTD_KAT = {
   zst: [40, 181, 47, 253, 36, 100, 101, 0, 0, 40, 99, 108, 111, 100, 101,

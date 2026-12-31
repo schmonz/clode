@@ -95,7 +95,7 @@ function providerBinPath(env, version, key) {
 // (clode-update's providerFor and providerKeyFor), never by restating it. Until 2026-11-25
 // this function restated it, without the OS fallback, and so refused the linux carve fetch
 // had just stored: on a real NetBSD box `clode build quaude` answered "no Claude Code binary
-// found" right after `clode fetch claude` (test/provider-store-key.test.cjs, section 4).
+// found" right after `clode fetch claude` (test/build/provider-store-key.test.cjs, section 4).
 function pickProviderEntry(keys, platform = process.platform, arch = process.arch) {
   const want = providerKey(platform, arch);
   if (keys.includes(want)) return want;

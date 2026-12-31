@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const load = () => import(pathToFileURL(path.join(__dirname, '..', 'libexec', 'quaude-bootstrap.mjs')).href);
+const load = () => import(pathToFileURL(path.join(__dirname, '../..', 'libexec', 'quaude-bootstrap.mjs')).href);
 const cert = (b) => `-----BEGIN CERTIFICATE-----\n${b}\n-----END CERTIFICATE-----`;
 const acceptAll = () => undefined;
 

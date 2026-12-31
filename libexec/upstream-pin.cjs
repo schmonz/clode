@@ -5,7 +5,7 @@
 // separate pin (libexec/machine-code-policy.cjs baudePin), has the same grammar and is read through pinIn.
 //
 // CRLF: a pin file saved with Windows line endings reads the same. In a /m regexp `$` matches before any line
-// terminator, \r included, and `\S+` stops at the \r (test/upstream-pin.test.cjs pins it).
+// terminator, \r included, and `\S+` stops at the \r (test/build/upstream-pin.test.cjs pins it).
 const fs = require('node:fs');
 const path = require('node:path');
 

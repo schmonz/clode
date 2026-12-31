@@ -11,10 +11,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { ARCHES, readElfIdent, archMismatches } = require('../scripts/elf-machine.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { ARCHES, readElfIdent, archMismatches } = require('../../scripts/elf-machine.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // [arch, e_machine, bits, endian, file(1) <=5.45, file(1) master]
 const ROWS = [

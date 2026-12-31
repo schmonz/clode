@@ -1,7 +1,7 @@
 'use strict';
 // scripts/merge-step.mjs — the cyclic-group merge extracted as a protocol-only component
 // (Task 7 of docs/superpowers/plans/2026-09-02-phase2-name-the-steps.md). SOURCE assertions
-// only, same posture as test/quaude-blobulate-merge.test.cjs and test/quaude-blobulate-report.test.cjs:
+// only, same posture as test/build/quaude-blobulate-merge.test.cjs and test/build/quaude-blobulate-report.test.cjs:
 // the actual merge behaviour needs a tjs engine, a staged 50MB graph and minutes, which
 // belongs in a real build, not `node --test` (see task-7-report.md for that real-data proof —
 // the pre-extraction algorithm and merge-step.mjs were run against the SAME real 2.1.251 graph
@@ -12,9 +12,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { tjsPath, isApeFile, wantsTrampoline } = require('./node-shim-helper.cjs');
-const { parse } = require('../libexec/build-report.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { tjsPath, isApeFile, wantsTrampoline } = require('../node-shim-helper.cjs');
+const { parse } = require('../../libexec/build-report.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 // PURE: every check below is a presence/absence assertion against the two
 // already-read source files (merge-step.mjs itself, and build-report.cjs).
@@ -97,8 +97,8 @@ const guard = defineGuard({
   // intended path, not a bug.
   floor: 13,
   read: () => ({
-    src: fs.readFileSync(require.resolve('../scripts/merge-step.mjs'), 'utf8'),
-    buildReportSrc: fs.readFileSync(require.resolve('../libexec/build-report.cjs'), 'utf8'),
+    src: fs.readFileSync(require.resolve('../../scripts/merge-step.mjs'), 'utf8'),
+    buildReportSrc: fs.readFileSync(require.resolve('../../libexec/build-report.cjs'), 'utf8'),
   }),
   scan: scanMergeStepWiring,
   // Models several of the real regressions this guard exists to catch at once:
@@ -130,10 +130,10 @@ test('merge-step declares its own steps through the protocol (behavioral)', (t) 
   fs.writeFileSync(graphPath, JSON.stringify({})); // no cyclicRequires -> the no-op path
   const stageDir = path.join(tmp, 'stage');
   fs.mkdirSync(stageDir);
-  const libexecDir = path.resolve(__dirname, '..', 'libexec'); // only build-report.cjs is
+  const libexecDir = path.resolve(__dirname, '../..', 'libexec'); // only build-report.cjs is
   // read on this path — see merge-step.mjs's argv-contract header for why the merger
   // (scc-merge.cjs etc.) is loaded only when cyclicRequires is non-empty.
-  const mergeStepPath = require.resolve('../scripts/merge-step.mjs');
+  const mergeStepPath = require.resolve('../../scripts/merge-step.mjs');
   const argv = ['run', mergeStepPath, graphPath, libexecDir, stageDir];
   const [cmd, finalArgv] = wantsTrampoline(process.platform, isApeFile(tjs))
     ? ['/bin/sh', ['-c', '"$@"', 'sh', tjs, ...argv]]
@@ -174,8 +174,8 @@ test('merge-step reads an already-merged graph\'s head without parsing the whole
     assert.throws(() => JSON.parse(fs.readFileSync(graphPath, 'utf8')), 'the fixture must not be parseable whole');
     const stageDir = path.join(tmp, 'stage');
     fs.mkdirSync(stageDir);
-    const argv = ['run', require.resolve('../scripts/merge-step.mjs'), graphPath,
-      path.resolve(__dirname, '..', 'libexec'), stageDir];
+    const argv = ['run', require.resolve('../../scripts/merge-step.mjs'), graphPath,
+      path.resolve(__dirname, '../..', 'libexec'), stageDir];
     const [cmd, finalArgv] = wantsTrampoline(process.platform, isApeFile(tjs))
       ? ['/bin/sh', ['-c', '"$@"', 'sh', tjs, ...argv]]
       : [tjs, argv];

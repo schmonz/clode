@@ -5,16 +5,16 @@
 // and test/test_keying.bats (extractor-sig change re-extracts an unchanged binary).
 // Real "bundle" fixtures come from test/mkfixture.cjs.
 const { test } = require('node:test');
-const { throwawayHome } = require('./throwaway-home.cjs');
+const { throwawayHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 
-const { extractIfNeeded } = require('../libexec/clode-extract.cjs');
+const { extractIfNeeded } = require('../../libexec/clode-extract.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const NODE = process.env.CLODE_NODE || process.execPath;
 
 // A scenario: a temp libexec (copy of the real one so extract-claude-js.cjs +
@@ -103,10 +103,10 @@ test('changed extractor-sig re-extracts even with an unchanged binary', () => {
     assert.ok(logs.some((l) => l.includes('re-extracting JS')), 're-extract logged');
     // .extractor-sig now reflects the changed extractor — AND the provider's platform,
     // which joined the key so a linux carve of a version can never be served to a darwin
-    // build of the same version (test/extract-cache-key.test.cjs). This fixture's "binary"
+    // build of the same version (test/build/extract-cache-key.test.cjs). This fixture's "binary"
     // is not a real container, so it lands in the 'unknown' bucket.
-    const { cacheSignature, extractorSigOf } = require('../libexec/clode-extract.cjs');
-    const { providerPlatformOf } = require('../libexec/extract-claude-js.cjs');
+    const { cacheSignature, extractorSigOf } = require('../../libexec/clode-extract.cjs');
+    const { providerPlatformOf } = require('../../libexec/extract-claude-js.cjs');
     const newSig = cacheSignature({
       // extractorSigOf, so this asserts against the REAL composition rather than a copy of
       // it: the staged artifact is shaped by the merger (libexec/scc-merge.cjs) as well as

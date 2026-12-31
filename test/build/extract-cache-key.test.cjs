@@ -16,7 +16,7 @@
 // recipe-scoped; this one needed to be platform-scoped.
 const test = require('node:test');
 const assert = require('node:assert');
-const { cacheSignature, extractorSigOf } = require('../libexec/clode-extract.cjs');
+const { cacheSignature, extractorSigOf } = require('../../libexec/clode-extract.cjs');
 
 test('the cache signature separates carves by provider platform', () => {
   assert.strictEqual(typeof cacheSignature, 'function',
@@ -66,7 +66,7 @@ test('extractorSigOf is stable across materializations: same bytes, different mt
   const os = require('node:os');
   const fs = require('node:fs');
   const path = require('node:path');
-  const LIBEXEC = path.join(__dirname, '..', 'libexec');
+  const LIBEXEC = path.join(__dirname, '../..', 'libexec');
   const SOURCES = ['extract-claude-js.cjs', 'scc-merge.cjs', 'graph-scc-merge.cjs'];
 
   // Two "materializations" of the same libexec, with deliberately different mtimes —
@@ -98,7 +98,7 @@ test('extractorSigOf still changes when the extractor actually changes', () => {
   const os = require('node:os');
   const fs = require('node:fs');
   const path = require('node:path');
-  const LIBEXEC = path.join(__dirname, '..', 'libexec');
+  const LIBEXEC = path.join(__dirname, '../..', 'libexec');
   const SOURCES = ['extract-claude-js.cjs', 'scc-merge.cjs', 'graph-scc-merge.cjs'];
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-extractor-sig-edit-'));
   try {
@@ -126,8 +126,8 @@ test('extractorSigOf covers every libexec file the extractor requires, and chang
   const os = require('node:os');
   const fs = require('node:fs');
   const path = require('node:path');
-  const { extractorSourcesOf } = require('../libexec/clode-extract.cjs');
-  const LIBEXEC = path.join(__dirname, '..', 'libexec');
+  const { extractorSourcesOf } = require('../../libexec/clode-extract.cjs');
+  const LIBEXEC = path.join(__dirname, '../..', 'libexec');
   const sources = extractorSourcesOf(LIBEXEC);
   for (const f of ['bun-graph-plan.cjs', 'bun-graph.cjs', 'bundle-carve.cjs']) assert.ok(sources.includes(f), f);
   assert.ok(!sources.includes('bun-shim.cjs'), 'the runtime prelude refreshes as a companion, not by re-extracting');

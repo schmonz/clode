@@ -3,16 +3,16 @@
 // + the clode-main dispatch). Cheap paths only — no tjs, no provider, no blobulate:
 // argv validation, template/provider fail-loud ordering, help text. The real
 // blobulate (compile + assemble + smoke) is exercised end-to-end in
-// test/quaude-build.test.cjs, gated on tjs + CLODE_PROVIDER_BIN.
+// test/build/quaude-build.test.cjs, gated on tjs + CLODE_PROVIDER_BIN.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { stateRoot } = require('./state-root-helper.cjs');
+const { stateRoot } = require('../state-root-helper.cjs');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '../..');
 const ENTRY = path.join(ROOT, 'scripts', 'stage0.mjs');
 const NODE = process.execPath;
 
@@ -28,7 +28,7 @@ const NODE = process.execPath;
 // build (Task 5) to a path that resolves off HOME/XDG when nothing overrides
 // it. stateRoot() respects test/run.mjs's central root when this file runs
 // under the whole suite, and otherwise mints a private one per call -- needed
-// for a standalone `node --test test/clode-build.test.cjs` run (proven live:
+// for a standalone `node --test test/build/clode-build.test.cjs` run (proven live:
 // 21/21 pass while still writing 4 lines into the real
 // ~/.local/share/clode/build-trace.jsonl without this). A test that wants its
 // OWN state root passes CLODE_STATE_ROOT via extraEnv, which still wins
@@ -55,7 +55,7 @@ function runEntry(args, extraEnv) {
 // instead of the engine path a real build takes. The token is imported, never spelled
 // here: a fixture with its own copy of the success token is a fixture that can drift
 // away from the thing it stands in for.
-const { OK_TOKEN } = require('../scripts/engine-api-floor.cjs');
+const { OK_TOKEN } = require('../../scripts/engine-api-floor.cjs');
 const FAKE_TJS = `#!/bin/sh\n# clode-constants-abi:1\n`
   + `if [ "$1" = eval ]; then echo ${OK_TOKEN}; exit 0; fi\nexit 0\n`;
 const EXE = { mode: 0o755 };
@@ -271,7 +271,7 @@ test('--help documents clode build from the table — and bootstrap only where i
   // never-fails assertion as the one this task deleted elsewhere. The table carries the
   // seven CLODE_* lines now, so the requirement is stated in the direction that bites:
   // build DECLARES CLODE_TJS and help DOCUMENTS it.
-  const { SURFACE } = require('../libexec/cli-surface.cjs');
+  const { SURFACE } = require('../../libexec/cli-surface.cjs');
   const build = SURFACE.verbs.build;
   assert.match(r.stdout, /clode build/);
   for (const flag of Object.keys(build.flags)) {
@@ -315,7 +315,7 @@ test('--help documents clode build from the table — and bootstrap only where i
   assert.doesNotMatch(r.stdout, /^\s*clode bootstrap\b/m,
     'and never as `clode bootstrap`, which no entry point accepts');
   assert.ok(r.stdout.includes('CLODE_MAIN_BUNDLE'));
-  const { renderHelp, surfaceFor } = require('../libexec/cli-surface.cjs');
+  const { renderHelp, surfaceFor } = require('../../libexec/cli-surface.cjs');
   const shippedHelp = renderHelp('1.2.3', surfaceFor('shipped'));
   assert.doesNotMatch(shippedHelp, /bootstrap/, 'a shipped clode does not carry the verb');
   assert.doesNotMatch(shippedHelp, /CLODE_MAIN_BUNDLE/, 'nor the env name only it reads');
@@ -333,21 +333,21 @@ function scriptSpawn(handler) {
 }
 
 test('codesignAdHoc: non-darwin is a no-op (no spawn at all)', () => {
-  const { codesignAdHoc } = require('../libexec/clode-build.cjs');
+  const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn(() => { throw new Error('should not spawn'); });
   assert.deepStrictEqual(codesignAdHoc('/t', { platform: 'linux', spawnSync: sp }), { ok: true });
   assert.strictEqual(sp.calls.length, 0);
 });
 
 test('codesignAdHoc: one-shot when codesign succeeds (no lipo, universal preserved)', () => {
-  const { codesignAdHoc } = require('../libexec/clode-build.cjs');
+  const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn((cmd) => (cmd === 'codesign' ? { status: 0 } : { status: 1 }));
   assert.deepStrictEqual(codesignAdHoc('/t', { platform: 'darwin', arch: 'arm64', spawnSync: sp }), { ok: true });
   assert.deepStrictEqual(sp.calls, ['codesign -s - --force /t']);
 });
 
 test('codesignAdHoc: fat-template sign failure thins IN PLACE to host arch and retries (Mavericks)', () => {
-  const { codesignAdHoc } = require('../libexec/clode-build.cjs');
+  const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   let signs = 0;
   const sp = scriptSpawn((cmd) => {
     if (cmd === 'codesign') { signs += 1; return signs === 1 ? { status: 1, stderr: 'malformed object (unknown load command 5)' } : { status: 0 }; }
@@ -365,7 +365,7 @@ test('codesignAdHoc: fat-template sign failure thins IN PLACE to host arch and r
 });
 
 test('codesignAdHoc: sign fails and thin fails (single-arch / no host slice) — stays failed, no false success', () => {
-  const { codesignAdHoc } = require('../libexec/clode-build.cjs');
+  const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   let signs = 0;
   const sp = scriptSpawn((cmd) => {
     if (cmd === 'codesign') { signs += 1; return { status: 1, stderr: 'boom' }; }
@@ -380,7 +380,7 @@ test('codesignAdHoc: sign fails and thin fails (single-arch / no host slice) —
 });
 
 test('codesignAdHoc: no codesign on the box (pre-10.5 Darwin/Tiger) is a no-op success', () => {
-  const { codesignAdHoc } = require('../libexec/clode-build.cjs');
+  const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   // spawnSync of a missing binary: ENOENT error, null status, no stderr.
   const sp = scriptSpawn(() => ({ error: { code: 'ENOENT' }, status: null }));
   const logged = [];
@@ -395,7 +395,7 @@ test('codesignAdHoc: no codesign on the box (pre-10.5 Darwin/Tiger) is a no-op s
 // not a 4-arch one. The BUILDER (bootstrap) is exempt (must stay fat to run on any
 // Mac). Injected spawnSync drives each path.
 test('thinToHostSlice: fat template thins in place to the host slice (x64 -> x86_64)', () => {
-  const { thinToHostSlice } = require('../libexec/clode-build.cjs');
+  const { thinToHostSlice } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn(() => ({ status: 0 })); // fat + has the slice -> thin succeeds
   const r = thinToHostSlice('/tmp/tjs', { arch: 'x64', spawnSync: sp });
   assert.deepStrictEqual(r, { thinned: true, slice: 'x86_64' });
@@ -404,7 +404,7 @@ test('thinToHostSlice: fat template thins in place to the host slice (x64 -> x86
 });
 
 test('thinToHostSlice: arm64 maps straight through (no x86_64 rename)', () => {
-  const { thinToHostSlice } = require('../libexec/clode-build.cjs');
+  const { thinToHostSlice } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn(() => ({ status: 0 }));
   const r = thinToHostSlice('/tmp/tjs', { arch: 'arm64', spawnSync: sp });
   assert.deepStrictEqual(r, { thinned: true, slice: 'arm64' });
@@ -412,7 +412,7 @@ test('thinToHostSlice: arm64 maps straight through (no x86_64 rename)', () => {
 });
 
 test('thinToHostSlice: already-thin template is a harmless no-op (thinned:false)', () => {
-  const { thinToHostSlice } = require('../libexec/clode-build.cjs');
+  const { thinToHostSlice } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn(() => ({ status: 1, stderr: 'must be a fat file' }));
   const r = thinToHostSlice('/tmp/tjs', { arch: 'arm64', spawnSync: sp });
   assert.strictEqual(r.thinned, false);
@@ -427,7 +427,7 @@ test('thinToHostSlice: already-thin template is a harmless no-op (thinned:false)
 // exited cleanly while printing nothing (2026-07-17). This pins the three verdicts
 // so no failure path can go back to printing a bare number.
 test('describeExit: says timed out / killed / exited, never a bare misleading number', () => {
-  const { describeExit } = require('../libexec/clode-build.cjs');
+  const { describeExit } = require('../../libexec/clode-build.cjs');
   // The one that mattered: OUR timeout fired, so say so, with the budget it blew.
   assert.match(describeExit({ timedOut: true, timeoutMs: 1200000, status: null, signal: 'SIGKILL' }),
     /TIMED OUT after 1200s and was SIGKILLed/);
@@ -449,7 +449,7 @@ test('timeoutScale: default 1, integer >= 1 honored, junk rejected', () => {
   // TCG-emulated guests run 10-20x slower than metal; CI's VM legs scale
   // every build-pipeline hang guard via CLODE_TIMEOUT_SCALE (dispatch #14:
   // the 5-min blobulate-worker guard killed a healthy freebsd-arm64 compile).
-  const { timeoutScale } = require('../libexec/clode-build.cjs');
+  const { timeoutScale } = require('../../libexec/clode-build.cjs');
   assert.strictEqual(timeoutScale({}), 1);
   assert.strictEqual(timeoutScale(undefined), 1);
   assert.strictEqual(timeoutScale({ CLODE_TIMEOUT_SCALE: '10' }), 10);
@@ -550,7 +550,7 @@ test('clode build: a capable engine passes the floor gate', (t) => {
 // So the question is not which OS but whether a matching carve is OBTAINABLE, asked of
 // providerFor itself (upstreamCarvesOs) so the fetcher and the builder cannot disagree
 // about the same provider.
-const { carveVerdict } = require('../libexec/clode-build.cjs');
+const { carveVerdict } = require('../../libexec/clode-build.cjs');
 const CARVE = (over) => Object.assign(
   { naude: false, self: false, providerPlatform: 'linux', target: null, hostPlatform: 'darwin', env: {} },
   over);

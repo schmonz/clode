@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
   // Other suites read the prebuilt checkout concurrently. Run the real
@@ -22,7 +22,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
   const OUT = path.join(BUILD_DIR, 'bundle', 'naude-entry.bundle.cjs');
   try {
     const inputs = ['scripts', 'libexec', 'VERSION', 'UPSTREAM_PIN', 'deps/clode',
-      ...require('../scripts/build-graph.cjs').recipeFiles().filter(p => !/^(scripts|libexec)\//.test(p))];
+      ...require('../../scripts/build-graph.cjs').recipeFiles().filter(p => !/^(scripts|libexec)\//.test(p))];
     for (const input of inputs) {
       fs.cpSync(path.join(REPO, input), path.join(root, input), {
         recursive: true, filter: p => path.basename(p) !== 'node_modules',
@@ -49,7 +49,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
       throw new Error(`scripts/build-clode-main.mjs failed (${e.message}).\nIt said:\n${said || '(nothing)'}`);
     }
 
-    const { bootstrapBundle } = require('../libexec/clode-build.cjs');
+    const { bootstrapBundle } = require('../../libexec/clode-build.cjs');
     const declared = path.join(BUILD_DIR, 'bundle', 'clode-main.bundle.cjs');
     const legacy = path.join(BUILD_DIR, 'legacy', 'clode-main.bundle.cjs');
     fs.mkdirSync(path.dirname(legacy));
@@ -59,7 +59,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     assert.strictEqual(select(), declared);
     // A git-free export with a different root and no toolchain emits the
     // same receipt as the original checkout over these transferred files.
-    const graph = require('../scripts/build-graph.cjs');
+    const graph = require('../../scripts/build-graph.cjs');
     const names = graph.bundleSources({ repo: REPO });
     assert.ok(names.every(n => !n.includes('\\') && !path.isAbsolute(n)));
     assert.deepStrictEqual(names, graph.bundleSources({ repo: root }));
@@ -115,7 +115,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     assert.ok(fs.existsSync(OUT), `expected ${OUT} to exist`);
     // Exercise real, locked bytes in an isolated copy. Damage must be detected
     // even for a same-size edit, and even when the other two members are good.
-    const { stagePostject, materializeBlobPayload } = require('../libexec/clode-blobulate.cjs');
+    const { stagePostject, materializeBlobPayload } = require('../../libexec/clode-blobulate.cjs');
     const scratch = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'postject-'));
     try {
       const source = path.join(path.dirname(OUT), 'postject');
@@ -162,7 +162,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     // clode with no UPSTREAM_PIN beside it can still say "this clode was released with Claude Code X" when it meets
     // a newer upstream (libexec/clode-build.cjs versionSkew; the 2026-11-25 NetBSD report).
     const main = fs.readFileSync(path.join(BUILD_DIR, 'bundle', 'clode-main.bundle.cjs'), 'utf8');
-    const pin = require('../libexec/upstream-pin.cjs').upstreamPin();
+    const pin = require('../../libexec/upstream-pin.cjs').upstreamPin();
     assert.ok(!main.includes('__CLODE_BAKED_UPSTREAM_PIN__'), 'the define must be substituted, not left as a free name');
     assert.ok(main.includes(JSON.stringify(pin)), `clode-main.bundle.cjs must carry the pin ${pin}`);
   } finally {
@@ -190,7 +190,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
 // build had exec'd at 03:37. The cache looked provisioned and could not be loaded.
 //
 // Extracted and run against fixtures (the extractFunction pattern
-// test/esbuild-edge.test.cjs uses on build-tjs.cjs's ensureEsbuild) rather than
+// test/build/esbuild-edge.test.cjs uses on build-tjs.cjs's ensureEsbuild) rather than
 // by reaping a real toolchain dir: the claim is about the DECISION, and a real
 // `npm ci` is neither needed to state it nor hermetic to run.
 const buildMainSrc = fs.readFileSync(path.join(REPO, 'scripts', 'build-clode-main.mjs'), 'utf8');

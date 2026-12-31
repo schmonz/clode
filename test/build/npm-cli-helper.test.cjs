@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { npmCliPath, runNpm, envWithRealNodeOnPath } = require('../scripts/lib/npm-cli.cjs');
+const { npmCliPath, runNpm, envWithRealNodeOnPath } = require('../../scripts/lib/npm-cli.cjs');
 
 const FAKE_EXEC_PATH = path.join('fake', 'node', 'bin', 'node');
 const WIN_CANDIDATE = path.join('fake', 'node', 'bin', 'node_modules', 'npm', 'bin', 'npm-cli.js');

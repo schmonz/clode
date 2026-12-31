@@ -41,11 +41,11 @@ const {
   arDeterminismOptedOut, arDeterminismDecision, describeArDeterminismDecision,
   applyArDeterminismDecision, arCacheMismatchWarning,
   C_ARCHIVE_CREATE_D, C_ARCHIVE_APPEND_D, C_ARCHIVE_FINISH_D,
-} = require('../scripts/ar-determinism.cjs');
-const { findTool } = require('../libexec/clode-hosttools.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+} = require('../../scripts/ar-determinism.cjs');
+const { findTool } = require('../../libexec/clode-hosttools.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../..');
 // The same stand-in scripts/build-tjs.cjs's cmakeArgs starts life as; every negative
 // ("this leg's command line did not change") assertion compares against a copy of it.
 const BASE_ARGS = Object.freeze(['-DCMAKE_BUILD_TYPE=Release', '-DTJS_USE_ADA=OFF']);
@@ -992,7 +992,7 @@ function reachEvidence(cmake, dir, extraArgs = []) {
     `the subproject never wrote ${REACH_REPORT}, so nothing was measured:\n${r.stdout}`);
   const seen = {};
   // /\r?\n/, because a report written on Windows is read on Windows -- the same parse bug that
-  // took out test/ccache.test.cjs's CMakeCache reader in this very CI run.
+  // took out test/build/ccache.test.cjs's CMakeCache reader in this very CI run.
   for (const l of fs.readFileSync(report, 'utf8').split(/\r?\n/)) {
     const eq = l.indexOf('=');
     if (eq > 0) seen[l.slice(0, eq)] = l.slice(eq + 1);
@@ -1081,7 +1081,7 @@ const archiveOverrideGuard = defineGuard({
     // The checkout the build uses (scripts/platform-tag.cjs tjsVendorParentDir, which honours CLODE_TJS_VENDOR). Until
     // 2026-12-07 this read the old in-repo vendor/txiki.js, which nothing has populated since the build moved its clone,
     // so the guard skipped everywhere it ran.
-    const root = path.join(require('../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js');
+    const root = path.join(require('../../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js');
     const top = path.join(root, 'CMakeLists.txt');
     if (!fs.existsSync(top)) {
       return { skip: `no vendor checkout at ${root}: run \`node scripts/build-tjs.cjs --source-only\` once` };

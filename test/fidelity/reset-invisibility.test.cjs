@@ -56,7 +56,7 @@
 // grow-and-retry), slash-menu 187 of 187. The unpatched build constructs ONE segmenter per
 // session and runs every later call on it. The refreshGenerations branch is patched too, but
 // no session moves the style or chalk generation, so it fired 0 times (it calls the same
-// resetNative(); test/reset-patch.test.cjs runs it).
+// resetNative(); test/build/reset-patch.test.cjs runs it).
 //
 // PROVEN RED: a shim whose constructor carries the previous segmenter's grapheme index into
 // the new one (stale pool state across a reset) differs in all four sessions at step "boot"

@@ -54,7 +54,7 @@ function installTempScope(cp = require('node:child_process'), parent = process.e
 }
 
 // A pseudo-terminal child is not a child_process one: node-pty's spawn(file, args, options) took the sandbox's
-// constructed env as it stood, and the theme-picker rows (test/quaude-build.test.cjs, native Claude Code in a pty over
+// constructed env as it stood, and the theme-picker rows (test/build/quaude-build.test.cjs, native Claude Code in a pty over
 // e2e.cjs's sandbox env) made /tmp/claude-1001 (ci 48194213645: the leak line's time, 00:39:24.8, inside the
 // xterm-color row). wrapPty applies scopeEnv to its options.env; installPtyScope wraps every node-pty a test process
 // loads, from wherever it loads it (five sites: tty-helper, tui-screen, tool-driver, harness-preflight, and the

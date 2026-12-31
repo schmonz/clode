@@ -18,7 +18,7 @@ function sink() {
 const ok = () => ({ status: 0, signal: null, stdout: 'same', stderr: '' });
 
 async function gate() {
-  return (await import('../scripts/apicheck.mjs')).runGate;
+  return (await import('../../scripts/apicheck.mjs')).runGate;
 }
 
 test('no provider: prints a clear skip and passes (exit 0)', async () => {

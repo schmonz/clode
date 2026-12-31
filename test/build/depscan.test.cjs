@@ -7,12 +7,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { depscanExe, runDepscan } = require('./depscan-build.cjs');
-const { stripComments } = require('./strip-comments.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { parseDepscan } = require('../scripts/depscan-verdict.cjs');
+const { depscanExe, runDepscan } = require('../depscan-build.cjs');
+const { stripComments } = require('../strip-comments.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { parseDepscan } = require('../../scripts/depscan-verdict.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../..');
 
 test('depscan builds host-native and reports usage on no arguments', () => {
   const r = runDepscan([]);
@@ -48,7 +48,7 @@ const buildDepscanHostNative = defineGuard({
     // header comment names both identifiers in prose, to explain why they must never
     // appear as code. A raw-text scan cannot tell that mention apart from a real
     // violation (this repo has hit that exact self-match twice already — the
-    // phase-5b vocabulary gate and test/merge-step.test.cjs, both matching the word
+    // phase-5b vocabulary gate and test/build/merge-step.test.cjs, both matching the word
     // inside their own header). stripComments() preserves string literals (where the
     // real -DCMAKE_TOOLCHAIN_FILE=... argument would live) and blanks only comments,
     // so a prose mention is not a violation but an actual argument still is.
@@ -75,7 +75,7 @@ const buildDepscanHostNative = defineGuard({
 
 guardTests(buildDepscanHostNative);
 
-const binfmt = require('./fixtures/binfmt.cjs');
+const binfmt = require('../fixtures/binfmt.cjs');
 
 // Write a fixture to disk and scan it. Returns the parsed result plus the raw
 // run, so a test can assert on both the deps and the exit code.

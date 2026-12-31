@@ -33,7 +33,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const BUILTINS = new Set(Module.builtinModules);
 
 // The app/clode boundary — this list IS the documentation of that boundary.

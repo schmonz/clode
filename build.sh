@@ -18,7 +18,7 @@
 # case-insensitive filesystem (macOS's default, where this repo is developed) a file cannot
 # share that name. The suffix is not a style choice; it is the only spelling available. The
 # name is declared ONCE, in scripts/build-graph.cjs's ENTRY_REL, so the generated
-# docs/build.md and the gate in test/build-graph.test.cjs quote the graph rather than each
+# docs/build.md and the gate in test/build/build-graph.test.cjs quote the graph rather than each
 # keeping a copy of a filename.
 #
 # IT VALIDATES NOTHING. Not one argument is inspected here. scripts/build-runner.cjs already

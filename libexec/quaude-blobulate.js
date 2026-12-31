@@ -63,7 +63,7 @@ async function sha256hex(bytes) {
 // Every filesystem call here that is not expected to fail goes through fsOp, so a failure says WHICH call on WHICH
 // path. tjs raises an async fs error from C with no JavaScript frames, so an unnamed one reads only "Error: EINVAL:
 // invalid argument": that is all the cosmo windows-latest smoke printed on a8976d29 (CI 49227264243), with five
-// unnamed calls it could have been. test/blobulate-fs-ops-named.test.cjs holds this file to it.
+// unnamed calls it could have been. test/build/blobulate-fs-ops-named.test.cjs holds this file to it.
 async function fsOp(op, file, fn) {
   try { return await fn(); }
   catch (e) { throw new Error(`quaude-blobulate: ${op} ${file}: ${e.message ?? e}`); }

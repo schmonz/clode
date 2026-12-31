@@ -9,9 +9,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const build = require('../libexec/clode-build.cjs');
+const build = require('../../libexec/clode-build.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const LIBEXEC = path.join(REPO, 'libexec');
 
 test('releaseBaseUrl: <CLODE_RELEASE_BASE>/v<version>/ by default, overrides honored', () => {

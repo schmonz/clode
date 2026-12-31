@@ -12,9 +12,9 @@
 // boundary, and residualCyclicRequires() is the standing proof that none survived.
 const test = require('node:test');
 const assert = require('node:assert');
-const plan = require('../libexec/bun-graph-plan.cjs');
-const merger = require('../libexec/scc-merge.cjs');
-const scc = require('../libexec/graph-scc-merge.cjs');
+const plan = require('../../libexec/bun-graph-plan.cjs');
+const merger = require('../../libexec/scc-merge.cjs');
+const scc = require('../../libexec/graph-scc-merge.cjs');
 
 const A = '/$bunfs/root/chunk-aaaa.js';
 const B = '/$bunfs/root/chunk-bbbb.js';

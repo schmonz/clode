@@ -7,7 +7,7 @@
 // `clode: blobulated …` result stays on stdout.
 const test = require('node:test');
 const assert = require('node:assert');
-const { makePhaseSpinner } = require('../libexec/clode-build.cjs');
+const { makePhaseSpinner } = require('../../libexec/clode-build.cjs');
 
 // A fake stream that records writes and lets us set isTTY.
 function fakeStream(isTTY) {
@@ -63,7 +63,7 @@ test('done() is idempotent and stops the animation (no leaked interval)', () => 
 // stalls(): the longest the loop went unserviced in each phase, measured whether or not the spinner draws (a piped or
 // CI build has no terminal, and its stalls still freeze a user's terminal build the same way).
 test('stalls(): a phase that blocks the loop is measured, one that does not is not; TTY or not', async () => {
-  const { makePhaseSpinner } = require('../libexec/clode-build.cjs');
+  const { makePhaseSpinner } = require('../../libexec/clode-build.cjs');
   for (const tty of [false, true]) {
     const s = makePhaseSpinner(fakeStream(tty), tty, null);
     s.phase('Idle');
@@ -84,7 +84,7 @@ test('stalls(): a phase that blocks the loop is measured, one that does not is n
 test('stalls(): a block that ends with the phase changing is charged to the phase it happened in', () => {
   // the shape of the real defect: a blocking call returns and the very next statement starts a new phase, so no
   // timer tick ever lands between the block and the switch
-  const { makePhaseSpinner } = require('../libexec/clode-build.cjs');
+  const { makePhaseSpinner } = require('../../libexec/clode-build.cjs');
   const s = makePhaseSpinner(fakeStream(false), false, null);
   s.phase('Extracting bundle');
   const until = Date.now() + 600; while (Date.now() < until) { /* blocked */ }

@@ -1046,7 +1046,7 @@ runs:
         # step asks for it BY NAME. What that buys: an id the graph does not declare is
         # REFUSED by scripts/build-runner.cjs, with the list of what is declared, before
         # anything runs; and CI can no longer grow an engine step the graph never hears
-        # about. test/build-graph-ci.test.cjs is the gate, and it refuses to pass
+        # about. test/build/build-graph-ci.test.cjs is the gate, and it refuses to pass
         # vacuously — with no converted call site it FAILS rather than finding nothing to
         # check. Do not re-spell this as a command to "keep it simple": the command is what
         # the graph is FOR, and an un-named call site is invisible to docs/build.md, to the
@@ -1526,7 +1526,7 @@ runs:
     # NAMED GAP: the VM guests (the qemu-system "Build + blobulate + smoke (inside the guest VM)"
     # step and the in-guest sparc bake) run the same build-tjs.cjs on the same bootstrap engine,
     # but their filesystem is not the runner's, and bringing a log back is an rsync of its own --
-    # real work, not done. There test/build-host-stale-engine.test.cjs, on a stand-in, is the
+    # real work, not done. There test/build/build-host-stale-engine.test.cjs, on a stand-in, is the
     # only cover.
     - name: Engine phases refused nothing on the bootstrap engine (build-host floor)
       if: ${{ !cancelled() }}
@@ -1604,7 +1604,7 @@ runs:
 
     # "A skipped oracle is not a pass" (ci.yml:341). The hermeticity VERDICT is
     # produced inline by scripts/build-tjs.cjs on every leg, so nothing here is
-    # unverified — but test/depscan-guard.test.cjs, the suite-side copy of that
+    # unverified — but test/build/depscan-guard.test.cjs, the suite-side copy of that
     # same check, skips whenever CLODE_DEPSCAN_ENGINE is unset, and until now
     # nothing in .github/ set it: it had never once executed in CI. A guard that
     # has never run is indistinguishable from one that CANNOT run, which is the
@@ -1632,7 +1632,7 @@ runs:
         node -e "require('fs').mkdirSync(process.env.RUNNER_TEMP + '/gates', { recursive: true })"
         node --require ./test/file-watchdog-preload.cjs --test --test-reporter=spec --test-reporter-destination=stdout \
           --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/hermeticity.jsonl" \
-          test/depscan-guard.test.cjs
+          test/build/depscan-guard.test.cjs
 
     # THIS LEG'S GATE LIST: gates-ran-<github.job>-<leg>. Only tjs-legs.yml's `leg` job uses this action, so the
     # name is gates-ran-leg-<leg> for every caller. Two callers in one run cannot collide: ci.yml's `tjs`/`tjs-slow`

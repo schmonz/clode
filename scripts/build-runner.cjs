@@ -31,7 +31,7 @@
 // the developer build resolves a tjs through scripts/bootstrap-engine.sh and runs THIS FILE
 // under it on machines with no node at all, and `import.meta` outside Module goal is an
 // EARLY parse error, so an ESM runner could not load far enough to report its own failure.
-// Pinned by actually booting it under the shim (test/build-graph.test.cjs), not by linting
+// Pinned by actually booting it under the shim (test/build/build-graph.test.cjs), not by linting
 // for `import`: a parse-only probe never reaches the lazy requires below.
 //
 // scripts/build-tjs.cjs MUST NOT require this file, for build-graph.cjs's reason exactly: a
@@ -112,7 +112,7 @@ function stepLine(step, ms, count) {
 // `import.meta` until 2026-09-21, so under tjs `engine.source`'s inputs and count and
 // `engine.compile`'s inputs were UNANSWERABLE and a node-free `./build.sh` stopped at the first
 // engine step. It is CommonJS now and the whole graph plans under the shim
-// (test/build-graph.test.cjs compares the tjs plan to the node plan, count for count). The
+// (test/build/build-graph.test.cjs compares the tjs plan to the node plan, count for count). The
 // wrapping stays: it is about ANY derivation refusing, not about that one file, and the
 // import.meta hint below is what makes a relapse -- here or in anything the graph reaches --
 // name itself instead of arriving as a bare parser complaint.

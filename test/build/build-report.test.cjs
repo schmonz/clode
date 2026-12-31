@@ -1,7 +1,7 @@
-// test/build-report.test.cjs
+// test/build/build-report.test.cjs
 const { test } = require('node:test');
 const assert = require('node:assert');
-const R = require('../libexec/build-report.cjs');
+const R = require('../../libexec/build-report.cjs');
 
 test('a plan record round-trips through serialize/parse', () => {
   const rec = R.plan([{ name: 'compile', total: 1795 }, { name: 'sign' }]);

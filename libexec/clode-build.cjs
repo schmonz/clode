@@ -811,7 +811,7 @@ function startPongMock() {
 //
 // Exit status ALONE is not enough (a target that never implemented the flag can exit 0
 // having printed nothing), and the string alone is not enough (a target can print the
-// verdict and then die). Both are required. test/clode-attest.test.cjs mutation-tests
+// verdict and then die). Both are required. test/build/clode-attest.test.cjs mutation-tests
 // exactly those three ways of being wrong.
 async function attestTarget(bin, { spawnRun, env, cwd, timeout }) {
   const r = await spawnRun(bin, ['--clode-attest'], { env, cwd, timeout });

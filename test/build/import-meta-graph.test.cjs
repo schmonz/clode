@@ -36,8 +36,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, engineSpawn } = require('./node-shim-helper.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { skipUnlessTjs, engineSpawn } = require('../node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 function q(s) { return JSON.stringify(s); }
 
@@ -274,7 +274,7 @@ const payloadGuard = defineGuard({
   // ordering, and one per fixup. EXACT, not conservative — floor is a minimum, so
   // losing a check must report BROKEN rather than a clean-looking OK.
   floor: 5,
-  read: () => ({ src: fs.readFileSync(path.join(__dirname, '..', 'scripts/build-tjs.cjs'), 'utf8') }),
+  read: () => ({ src: fs.readFileSync(path.join(__dirname, '../..', 'scripts/build-tjs.cjs'), 'utf8') }),
   scan: scanImportMetaPayload,
   // Models the exact regression: one payload mention edited away. It moves the
   // total off 18 AND localizes to the fixup that lost it, which is both of the

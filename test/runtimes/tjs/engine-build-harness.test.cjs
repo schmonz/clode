@@ -2,7 +2,7 @@
 // The shared engine-build machinery, tested on its own terms.
 //
 // WHY THIS FILE EXISTS. `copyCheckout` was written FOUR times, byte-identically, in
-// test/ccache.test.cjs, test/runtimes/tjs/tjs-bytecode-e2e.test.cjs, test/runtimes/tjs/build-tjs-no-node.test.cjs
+// test/build/ccache.test.cjs, test/runtimes/tjs/tjs-bytecode-e2e.test.cjs, test/runtimes/tjs/build-tjs-no-node.test.cjs
 // and test/runtimes/tjs/tjs-reproducible-engine.test.cjs — and the double-build reproducibility gate
 // would have made five. Four copies of a function is four places a fix lands in three.
 // test/engine-build-harness.cjs is now the one copy, and this file is what proves the

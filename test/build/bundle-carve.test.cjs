@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { carveBlocks, nearestName } = require('../libexec/bundle-carve.cjs');
+const { carveBlocks, nearestName } = require('../../libexec/bundle-carve.cjs');
 
 // A minimal synthetic block: NUL-terminated name, then marker, body, trailing })NUL.
 function buildBlock(name, body) {

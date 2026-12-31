@@ -6,9 +6,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { providerBin, skipReason, pinnedVersion } = require('./provider-resolve.cjs');
-const cpaths = require('../libexec/clode-paths.cjs');
-const { TRAILER } = require('../libexec/bun-graph.cjs');
+const { providerBin, skipReason, pinnedVersion } = require('../provider-resolve.cjs');
+const cpaths = require('../../libexec/clode-paths.cjs');
+const { TRAILER } = require('../../libexec/bun-graph.cjs');
 
 // A file isBunContainer() accepts: what makes one is the trailer, never the name.
 function fakeProvider(file) {

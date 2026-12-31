@@ -26,7 +26,7 @@ test('off win32 the skip does NOT apply, and both spellings it excuses really wo
       'sh-driving tests are being skipped on a platform that is not win32. That is not a '
       + 'porting accommodation, it is the resolver and the build-tjs wrapper going '
       + 'untested — widen the RUNNER, never this condition.');
-    // Spelling 1: `spawnSync('/bin/sh', [script, ...])` — test/bootstrap-engine.test.cjs.
+    // Spelling 1: `spawnSync('/bin/sh', [script, ...])` — test/build/bootstrap-engine.test.cjs.
     const viaShell = spawnSync('/bin/sh', ['-c', 'exit 7'], { encoding: 'utf8' });
     assert.strictEqual(viaShell.status, 7,
       'this box has no working /bin/sh, so every sh() call in the resolver tests compared '

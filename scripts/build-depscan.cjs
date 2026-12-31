@@ -9,7 +9,7 @@
 // cross-file here would produce a verifier the build that needs it cannot
 // execute — the same host-vs-target split buildHostTjsc() already makes for
 // tjsc, for the same reason. This module therefore never reads crossFile and
-// never passes CMAKE_TOOLCHAIN_FILE; test/depscan.test.cjs asserts both
+// never passes CMAKE_TOOLCHAIN_FILE; test/build/depscan.test.cjs asserts both
 // against this file's own source, scanning code only so that this very
 // comment is not mistaken for a violation.
 const fs = require('node:fs');

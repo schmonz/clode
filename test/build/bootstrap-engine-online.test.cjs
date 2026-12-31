@@ -12,10 +12,10 @@
 // It is the ONLINE half on purpose: the answer requires the real published bytes, and
 // a fixture cannot be stale in the way the real thing can. test/run.mjs forces
 // CLODE_OFFLINE=1, so this needs an explicit opt-in — CLODE_BOOTSTRAP_ONLINE=1, same
-// shape as test/ccache.test.cjs's CLODE_CCACHE_ENGINE_E2E.
+// shape as test/build/ccache.test.cjs's CLODE_CCACHE_ENGINE_E2E.
 //
 // The offline half — resolution order, sha refusal, the derived fallback set — is in
-// test/bootstrap-engine.test.cjs and needs no network at all.
+// test/build/bootstrap-engine.test.cjs and needs no network at all.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -23,11 +23,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const SH = path.join(REPO, 'scripts', 'bootstrap-engine.sh');
 const MANIFEST = path.join(REPO, 'scripts', 'bootstrap-engine.manifest.json');
-const { OK_TOKEN } = require('../scripts/engine-api-floor.cjs');
-const canon = require('../scripts/canonical-name.cjs');
+const { OK_TOKEN } = require('../../scripts/engine-api-floor.cjs');
+const canon = require('../../scripts/canonical-name.cjs');
 
 function why() {
   // Same wall as the offline half: `spawnSync('/bin/sh', ...)` on win32 resolves to

@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createRequire } = require('node:module');
-const { esbuildLoads } = require('../scripts/lib/esbuild-loads.cjs');
+const { esbuildLoads } = require('../../scripts/lib/esbuild-loads.cjs');
 
 function fakeToolchain() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'esbuild-loads-'));

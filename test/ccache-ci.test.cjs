@@ -1,7 +1,7 @@
 'use strict';
 // ccache IN CI — "CI builds should use ccache exactly the same way local builds do."
 //
-// scripts/ccache-launcher.cjs and test/ccache.test.cjs already cover the DECISION (does
+// scripts/ccache-launcher.cjs and test/build/ccache.test.cjs already cover the DECISION (does
 // this build push -DCMAKE_C_COMPILER_LAUNCHER, and for which compiler). What neither
 // could see is whether any leg in .github/actions/build-leg/action.yml was ever GIVEN a
 // ccache to decide about. It was not: nothing under .github/ installed one, and nothing

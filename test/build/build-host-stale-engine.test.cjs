@@ -21,10 +21,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
-const { copyCheckout } = require('./engine-build-harness.cjs');
-const { OK_TOKEN } = require('../scripts/engine-api-floor.cjs');
-const { makeStaleHost, refusals, mkdtemp, REPO } = require('./stale-build-host.cjs');
+const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
+const { copyCheckout } = require('../engine-build-harness.cjs');
+const { OK_TOKEN } = require('../../scripts/engine-api-floor.cjs');
+const { makeStaleHost, refusals, mkdtemp, REPO } = require('../stale-build-host.cjs');
 
 function prepare(t, tag) {
   const src = path.join(tjsVendorParentDir(), 'txiki.js');

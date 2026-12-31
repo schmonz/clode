@@ -79,7 +79,7 @@ function ccacheLauncher({ env = process.env, findToolFn = findTool } = {}) {
 // in place, so `CLODE_TJS_CCACHE=0` did exactly nothing on any build dir that had been
 // configured once with ccache — which is every build dir on a developer box with it
 // installed, i.e. precisely the population the opt-out exists for. Pushing an EMPTY value
-// clears the cache entry; verified against a real cmake reconfigure in test/ccache.test.cjs.
+// clears the cache entry; verified against a real cmake reconfigure in test/build/ccache.test.cjs.
 //
 // Why the clearing flag must NOT ride the absent branch: that would change the cmake command
 // line on all 42 legs, none of which have ccache — destroying task 1's headline negative
@@ -178,7 +178,7 @@ function ccacheDecision({ env = process.env, findToolFn = findTool, compiler = '
 //
 // WHY A PURE FUNCTION RATHER THAN console.error() SPRINKLED THROUGH THE BRANCHES: this text
 // is a contract (CI logs get grepped for it), so it is asserted EXACTLY in
-// test/ccache.test.cjs — which cannot require() scripts/build-tjs.cjs, because that file
+// test/build/ccache.test.cjs — which cannot require() scripts/build-tjs.cjs, because that file
 // runs a whole engine build on load.
 //
 // PLAIN ASCII, DELIBERATELY. The leg this line matters most on is the Windows one, whose

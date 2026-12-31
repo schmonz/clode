@@ -1,4 +1,4 @@
-const { onlyOn } = require('./platform-only.cjs');
+const { onlyOn } = require('../platform-only.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
@@ -6,8 +6,8 @@ const {
   macosVersion, linuxGlibc, osToken, platformTag, toolchainDir,
   hostOsVersionToken, artifactName, artifactDir, seaOut, seaBin,
   tjsDir, tjsBin,
-} = require('../scripts/platform-tag.cjs');
-const { isInsideCheckout } = require('../scripts/build-scratch.cjs');
+} = require('../../scripts/platform-tag.cjs');
+const { isInsideCheckout } = require('../../scripts/build-scratch.cjs');
 
 test('macosVersion keeps two components only for the 10.x era', () => {
   assert.strictEqual(macosVersion('10.9.5'), '10.9');

@@ -35,7 +35,7 @@ name: repro
 #   the measurement itself.
 #
 #   A GATE THAT NEVER RUNS IS NOT A GATE. This repo has already been bitten by
-#   an opt-in check nothing schedules — test/ccache.test.cjs's engine e2e has
+#   an opt-in check nothing schedules — test/build/ccache.test.cjs's engine e2e has
 #   only ever run by hand because nothing in .github/ sets
 #   CLODE_CCACHE_ENGINE_E2E. So this one has a cron, and its matrix is DERIVED
 #   from the manifest's `cadence` field (see the job below) rather than retyped

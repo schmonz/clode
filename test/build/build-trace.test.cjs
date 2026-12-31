@@ -3,8 +3,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const T = require('../libexec/build-trace.cjs');
-const P = require('../libexec/clode-paths.cjs');
+const T = require('../../libexec/build-trace.cjs');
+const P = require('../../libexec/clode-paths.cjs');
 
 const STEPS = [
   { component: 'builder', name: 'extract', total: 2, done: 2, elapsedMs: 1400, state: 'finished' },

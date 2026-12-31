@@ -3468,7 +3468,7 @@ function fixupLwsTxpacerPthreadWin(dir) {
 // both immediately below: fixupImportMetaDeserialize (set the meta at all) and
 // fixupQjsImportMetaByIdentity (make the module that reads import.meta be the one we
 // set it on). Change any one of the three and re-run all of
-// test/import-meta-graph.test.cjs, which asserts the end state on the wire.
+// test/build/import-meta-graph.test.cjs, which asserts the end state on the wire.
 //
 // VERIFIED: a directly-compiled module reports
 // `import.meta.url|typeof import.meta.require` as `/$bunfs/root/direct.js|function`,
@@ -4431,7 +4431,7 @@ if (darwinPoll) {
 //
 // THIS BLOCK MUST STAY BELOW THE COMPILER-SELECTION PUSH ABOVE, because it reads cmakeArgs as
 // they stand right now; moved up, the decline silently stops firing. Guarded
-// (`ccache-declines-untrusted-compiler` in test/ccache.test.cjs), not merely commented.
+// (`ccache-declines-untrusted-compiler` in test/build/ccache.test.cjs), not merely commented.
 const ccache = ccacheDecision({ compiler: compilerFromCmakeArgs(cmakeArgs) });
 console.error(describeCcacheDecision(ccache));
 applyCcacheDecision(cmakeArgs, ccache);

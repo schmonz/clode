@@ -67,7 +67,7 @@ const ROOT_ID = 'clode.blobulate';
 // The front door: the file a developer types to run this graph. ONE place spells it,
 // because three consumers need the name and none of them can check the others —
 // scripts/render-build-graph.cjs writes it into the committed docs/build.md, the gate in
-// test/build-graph.test.cjs reads the file itself, and the entry point's own header quotes
+// test/build/build-graph.test.cjs reads the file itself, and the entry point's own header quotes
 // it. It was three string literals in the renderer for exactly one afternoon and that was
 // already enough to ship a bug: `entryPointPresent` stat'ed `build`, which is a DIRECTORY
 // in every working checkout (build/ holds the scratch bundle and the built binaries), so it
@@ -464,7 +464,7 @@ function defineLazy(ctx, key, derive) {
 // THE REFUSALS ARE NOT WEAKENED BY THIS. A step whose boundary genuinely names a
 // floor-keyed path (`engine` with no CLODE_TJS_OUT, `toolchain`, an artifact name) still
 // gets platform-tag's error, verbatim, at the moment it reads the field. Laziness moves
-// WHEN the question is asked, never WHETHER it is answered honestly. test/build-graph.test.cjs
+// WHEN the question is asked, never WHETHER it is answered honestly. test/build/build-graph.test.cjs
 // drives both halves on a host that cannot name itself.
 function defaultContext(overrides) {
   const o = overrides || {};
@@ -543,7 +543,7 @@ function ctxOf(ctx) {
 // knob: scripts/build-runner.cjs threads an injected exec through the same ctx every step's
 // inputs/outputs are resolved against, so a test can drive the DECLARED steps -- not just
 // synthetic fixtures -- without spawning cmake. Defaulting to the real execFileSync keeps
-// every existing caller unchanged, and test/build-graph.test.cjs pins BOTH directions,
+// every existing caller unchanged, and test/build/build-graph.test.cjs pins BOTH directions,
 // because only the pair distinguishes "the injection was used" from "nothing ran at all".
 function sh(ctx, file, args, extraEnv) {
   const exec = (ctx && ctx.execFileSync) || execFileSync;
@@ -652,7 +652,7 @@ function engineNodeOnWindows() {
 // what nodeSteps() reports. Nothing is parsed, so no binding shape, rename, formatter or
 // arrow can hide a route: whatever the code does, the recorder sees. The seam already
 // exists and is already proven -- sh() takes its exec from the context (see its note), and
-// test/build-graph.test.cjs's "a step shells out through the CONTEXT's exec" drives BOTH
+// test/build/build-graph.test.cjs's "a step shells out through the CONTEXT's exec" drives BOTH
 // directions, so "the injection was honoured" is not something this derivation assumes.
 //
 // BOTH PLATFORMS, ALWAYS, so the answer does not depend on the box. runBuildTjs's win32
@@ -753,7 +753,7 @@ function observedNodeRouteFindings(inputs) {
       // THE WINDOWS ARGV TOO, and it is not symmetry for its own sake. runBuildTjs's win32
       // branch is the ONLY place `scripts/build-tjs.cjs` is named at all, so without this
       // field the engine phase's entry point is invisible to anything asking the graph what
-      // the build shells out to -- and test/build-graph-ci.test.cjs asks exactly that, to
+      // the build shells out to -- and test/build/build-graph-ci.test.cjs asks exactly that, to
       // derive the CI call sites it must refuse rather than keeping a list of them.
       windowsEntries: argvEntries(nodeWin),
     });
@@ -835,7 +835,7 @@ function observedNodeRouteFindings(inputs) {
 // node is read as the windows fallback. An UNGUARDED node spawn added inside that same
 // function would be mis-read by both, which is the one edge this pair cannot see.
 //
-// THE COMPLEMENT is gate 1 in test/build-graph.test.cjs ("a step shells out through the
+// THE COMPLEMENT is gate 1 in test/build/build-graph.test.cjs ("a step shells out through the
 // CONTEXT's exec"): a spawn that bypassed sh() altogether reddens there. A node spawn this
 // reader cannot attribute to a named function -- an arrow-function helper, say -- is a
 // finding below rather than a silence, because that is the shape this derivation could
@@ -854,7 +854,7 @@ const NODE_SPAWN = new RegExp(
 const TOP_LEVEL_FN = /^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*\{\n([\s\S]*?)\n\}$/gm;
 const PLATFORM_BRANCH = /win32/;
 
-// PROSE ABOUT AN IDIOM IS NOT AN INVOCATION -- the narrowing test/build-graph-ci.test.cjs's
+// PROSE ABOUT AN IDIOM IS NOT AN INVOCATION -- the narrowing test/build/build-graph-ci.test.cjs's
 // stepIdsNamedBy() already learned, here in a file whose header QUOTES the very spawn this
 // reader looks for. Whole-line `//` comments are blanked (length- and newline-preserving, so
 // every index below still lines up with the real source); a TRAILING comment after code is
@@ -1391,7 +1391,7 @@ function cycleFindings(list) {
 // VACUOUS. Its control was a mutual-needs pair -- a CYCLE, which cycleFindings catches too.
 // The property the spec actually asked for ("add an unreachable step; the gate names it")
 // was being delivered by a plain, control-less test elsewhere in
-// test/build-graph.test.cjs. It is delivered here now, by the function that carries the
+// test/build/build-graph.test.cjs. It is delivered here now, by the function that carries the
 // name, with a control that is a genuine orphan and nothing else.
 //
 // THE ROOT IS AN ARGUMENT, not a closure read, so a control can hand this a synthetic graph

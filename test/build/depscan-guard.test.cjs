@@ -4,8 +4,8 @@
 const fs = require('node:fs');
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { defineGuard, guardTests, checkControl, OK } = require('./guard.cjs');
-const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require('../scripts/depscan-verdict.cjs');
+const { defineGuard, guardTests, checkControl, OK } = require('../guard.cjs');
+const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require('../../scripts/depscan-verdict.cjs');
 
 // ---- unit: the parser -------------------------------------------------------
 
@@ -159,7 +159,7 @@ const engineHermeticity = defineGuard({
     const p = process.env.CLODE_DEPSCAN_ENGINE;
     if (!p) return { skip: 'CLODE_DEPSCAN_ENGINE is unset — no built engine to inspect (the build itself runs this check inline; this guard is the suite-side copy)' };
     if (!fs.existsSync(p)) return { skip: `CLODE_DEPSCAN_ENGINE=${p} does not exist` };
-    const { depscanExe } = require('./depscan-build.cjs');
+    const { depscanExe } = require('../depscan-build.cjs');
     const r = require('node:child_process').spawnSync(depscanExe(), [p], { encoding: 'utf8' });
     if (r.status !== 0) throw new Error(`depscan could not read ${p} (exit ${r.status}): ${r.stderr}`);
     return { output: r.stdout, roots: PKG_MANAGER_ROOTS };

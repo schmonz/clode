@@ -284,7 +284,7 @@ jobs:
       - name: Record the fidelity matrix's cells (CLODE_MATRIX_OUT)
         run: echo "CLODE_MATRIX_OUT=$RUNNER_TEMP/matrix" >> "$GITHUB_ENV"
       # MEASURE THE "SMALL DISK" PREMISE instead of assuming it. The scratch comment above and
-      # three skips in test/bun-graph.test.cjs blamed windows-latest's `zstd: error 70 ... No
+      # three skips in test/build/bun-graph.test.cjs blamed windows-latest's `zstd: error 70 ... No
       # space left on device` on a full C:, and no free-space figure was ever logged. It was
       # zstd's writes to a stdout PIPE failing (a 1.33 MB decode failed and a 3.98 MB one passed
       # 342 ms later in the same process, CI run 36039332441); bun-graph now decodes to a -o

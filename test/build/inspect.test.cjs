@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '../..');
 const SCRIPT = path.join(ROOT, 'libexec', 'inspect-claude-bundle.cjs');
 const SHIM = path.join(ROOT, 'libexec', 'bun-shim.cjs');
 // Resolved, never hardcoded. This read
@@ -16,7 +16,7 @@ const SHIM = path.join(ROOT, 'libexec', 'bun-shim.cjs');
 // box and is not what UPSTREAM_PIN names. All three e2e tests below were therefore
 // gated on an artifact nobody has, and (because they used `{ skip: <boolean> }`)
 // they said nothing about it. They had not been skipping; they had been absent.
-const { providerBin, skipReason } = require('./provider-resolve.cjs');
+const { providerBin, skipReason } = require('../provider-resolve.cjs');
 const BIN = providerBin();
 const NODE = process.env.CLODE_NODE || process.execPath;
 
@@ -149,7 +149,7 @@ test('the snapshot-generator anchors have ONE statement: inspect reads the extra
   assert.doesNotMatch(text, /return\\\{provider:await/,
     'inspect-claude-bundle.cjs restates a snapshot-generator anchor instead of importing it');
   const ex = require(path.join(ROOT, 'libexec', 'extract-claude-js.cjs'));
-  const fix = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', 'doctor', n), 'latin1');
+  const fix = (n) => fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'doctor', n), 'latin1');
   for (const v of ['2.1.205', '2.1.241', '2.1.251', '2.1.278', '2.1.283', '2.1.330']) {
     const src = fix(`snapshot-gen-${v}.js`);
     assert.strictEqual(ins.snapshotGeneratorPresent(src), ex.patchSnapshotBridge(src)[1], v);
@@ -164,7 +164,7 @@ test('the snapshot-generator anchors have ONE statement: inspect reads the extra
 for (const [version, gen] of [['2.1.251', 'CDn'], ['2.1.278', 'OCr'], ['2.1.283', 'JAn'], ['2.1.330', 'BPi']]) {
   test(`snapshotGeneratorPresent on the REAL ${version} bundle shape`, () => {
     const src = fs.readFileSync(
-      path.join(__dirname, 'fixtures', 'doctor', `snapshot-gen-${version}.js`), 'latin1');
+      path.join(__dirname, '..', 'fixtures', 'doctor', `snapshot-gen-${version}.js`), 'latin1');
     assert.ok(src.includes(`async function ${gen}(`), `${version}: fixture lost its generator`);
     assert.strictEqual(ins.snapshotGeneratorPresent(src), true);
     assert.strictEqual(ins.snapshotGeneratorPresent(src + src), false,
@@ -316,8 +316,8 @@ test('remoteControlHookAnchorPresent: true on the 2.1.270 wrapped-reason gate', 
 
 test('remoteControlHookAnchorPresent: true on the 2.1.281+ coded-reason gate', () => {
   // 2.1.281 gave the helper a code: `var i=(e,o)=>({reason:o,code:e,orgPolicyDenied:!1})`.
-  // Verbatim from the real 2.1.282 bundle; the same fixture test/extract-hooks.test.cjs patches.
-  const coded = fs.readFileSync(path.join(__dirname, 'fixtures', 'doctor', 'rc-gate-coded-2.1.282.js'), 'latin1');
+  // Verbatim from the real 2.1.282 bundle; the same fixture test/build/extract-hooks.test.cjs patches.
+  const coded = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'doctor', 'rc-gate-coded-2.1.282.js'), 'latin1');
   assert.strictEqual(ins.remoteControlHookAnchorPresent(coded), true);
   assert.strictEqual(ins.remoteControlHookAnchorPresent(coded + coded), false);
   assert.strictEqual(
@@ -327,7 +327,7 @@ test('remoteControlHookAnchorPresent: true on the 2.1.281+ coded-reason gate', (
 });
 
 test('remoteControlHookAnchorPresent: true on the 2.1.330 signed-in-first gate', () => {
-  const signedIn = fs.readFileSync(path.join(__dirname, 'fixtures', 'doctor', 'rc-gate-signed-in-2.1.330.js'), 'latin1');
+  const signedIn = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'doctor', 'rc-gate-signed-in-2.1.330.js'), 'latin1');
   assert.strictEqual(ins.remoteControlHookAnchorPresent(signedIn), true);
   assert.strictEqual(ins.remoteControlHookAnchorPresent(signedIn + signedIn), false);
 });
@@ -344,7 +344,7 @@ test('the Remote Control anchors have ONE statement: inspect reads the extractor
   assert.doesNotMatch(text, /only available when using Claude via api/,
     'inspect-claude-bundle.cjs restates a Remote Control anchor instead of importing it');
   const ex = require(path.join(ROOT, 'libexec', 'extract-claude-js.cjs'));
-  const fix = (n) => fs.readFileSync(path.join(__dirname, 'fixtures', 'doctor', n), 'latin1');
+  const fix = (n) => fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'doctor', n), 'latin1');
   for (const src of [fix('cbo-remote-control-2.1.218.js'), fix('rc-gate-coded-2.1.282.js'), fix('rc-gate-signed-in-2.1.330.js'), 'nothing']) {
     assert.strictEqual(ins.remoteControlHookAnchorPresent(src), ex.patchRemoteControlUnavailable(src)[1]);
   }
@@ -431,7 +431,7 @@ test('gate_problems returns unreviewed items', () => {
 // whatever this box last built, so the gate judged a stale bundle on a dev box and nothing at all on a clean one
 // (dev-box state hides bugs). The carve, not the binary: the binary also holds Bun's own runtime JS.
 const STRICT_BIN = BIN;
-const strictCarve = () => require('./oracle-models.cjs').stageCli(STRICT_BIN).cli;
+const strictCarve = () => require('../oracle-models.cjs').stageCli(STRICT_BIN).cli;
 
 // node:test renders `{ skip: <boolean> }` as a bare "# SKIP" with no reason — a skip
 // that cannot tell you what it wanted is indistinguishable from one that is hiding
@@ -485,7 +485,7 @@ test('coverage report runs and is machine-readable',
 // Staging the carve merges its cyclic requires with the engine's report, so it needs a tjs engine (CLODE_TJS); CI's
 // suite job has none, and node-shim-oracle's API-surface gate judges --strict on the provider there.
 const strictSkip = () => (!STRICT_BIN ? skipReason()
-  : !require('./node-shim-helper.cjs').tjsPath() ? 'no tjs engine to stage the carve with (CLODE_TJS); node-shim-oracle\'s API-surface gate judges --strict in CI'
+  : !require('../node-shim-helper.cjs').tjsPath() ? 'no tjs engine to stage the carve with (CLODE_TJS); node-shim-oracle\'s API-surface gate judges --strict in CI'
     : false);
 test('strict gate clean on the pinned provider',
   { skip: strictSkip() }, () => {
@@ -536,7 +536,7 @@ test('an accepted stub whose call-site count moved fails --strict; the reviewed 
 });
 
 test('every ACCEPTED_STUBBED_BUN member is a stub in the bun-shim (or a conditional one), with its reason', () => {
-  const B = require('../libexec/bun-shim.cjs');
+  const B = require('../../libexec/bun-shim.cjs');
   for (const [k, a] of ins.ACCEPTED_STUBBED_BUN) {
     assert.ok(typeof a.why === 'string' && a.why.length > 20 && Number.isInteger(a.sites) && a.sites > 0, k);
     if (!a.conditional) assert.strictEqual(B[k] && B[k].__bunShimStub, true, `Bun.${k} is accepted as a stub but the shim implements it: drop it`);

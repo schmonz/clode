@@ -302,7 +302,7 @@ const FILES = {
   'test/oracle-binaries.test.cjs': { jobs: ['native-builder-oracle'] },
   'test/runtimes/node/naude-shim-boundary.test.cjs': { jobs: ['native-builder-oracle'] },
   // linux-x64-pty: every file its steps run, with the skips its steps accept by name.
-  'test/quaude-build.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/build/quaude-build.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/e2e/e2e-tui-tjs.test.cjs': { jobs: ['linux-x64-pty', 'windows-amd64-tui'] },
   'test/e2e/e2e-ctrlz-tui.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/interactive-render-diff.test.cjs': { jobs: ['linux-x64-pty'] },
@@ -377,14 +377,14 @@ for (const rel of shimOracleFiles(REPO)) {
 FILES['test/shim/node-shim-os-priority.test.cjs'].skips['os.getPriority/setPriority under quaude answer as host node does on the real Windows kernel (PowerShell, no fakes)'] =
   'Windows only: the POSIX nice(1) row in the same file judges the oracles\' platforms';
 // node-shim-oracle's online step (it runs under the reporter for exactly this).
-FILES['test/bootstrap-engine-online.test.cjs'] = { jobs: ['node-shim-oracle'] };
+FILES['test/build/bootstrap-engine-online.test.cjs'] = { jobs: ['node-shim-oracle'] };
 // ...and the step after it, which puts that same released engine in the cache this file reads it from.
-FILES['test/unpack-build-host.test.cjs'] = { jobs: ['node-shim-oracle'] };
+FILES['test/build/unpack-build-host.test.cjs'] = { jobs: ['node-shim-oracle'] };
 // Every cell job runs this file under --test-name-pattern=cells-ran-in-ci-job: only that guard's rows are reported.
 FILES['test/build-gates/tool-coverage-gates.test.cjs'] = { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin', 'native-builder-oracle', 'linux-x64-pty'] };
 
 // The engine legs' hermeticity step runs the whole file (CI run 44597568635: 17 pass, 0 skipped, in all 29 legs).
-FILES['test/depscan-guard.test.cjs'] = { jobs: JOBS.filter((j) => j.leg).map((j) => j.id) };
+FILES['test/build/depscan-guard.test.cjs'] = { jobs: JOBS.filter((j) => j.leg).map((j) => j.id) };
 
 // Files a declared job runs that are deliberately NOT judged test by test: { file: { 'job id': why } }. Empty: every
 // file every declared job runs is judged.
@@ -1053,7 +1053,7 @@ for (const [file, f] of Object.entries(FILES)) {
   const here = (f.jobs || []).filter((id) => RELEASE_IDS.has(id));
   if (here.length) RELEASE_FILES[file] = { ...f, jobs: here };
 }
-RELEASE_FILES['test/depscan-guard.test.cjs'] = { jobs: RELEASE_JOBS.filter((j) => j.leg).map((j) => j.id) };
+RELEASE_FILES['test/build/depscan-guard.test.cjs'] = { jobs: RELEASE_JOBS.filter((j) => j.leg).map((j) => j.id) };
 // (not skipped-everywhere: the release jobs run a few files each, so which tests no job ran is ci.yml's question)
 const RELEASE_AGGREGATOR = { workflow: RELEASE, job: 'gates-ran-in-release', guards: ['gates-ran-in-ci'] };
 const releaseNeed = (j) => (j.suite ? 'suite' : j.leg ? (TJS_LEGS.DARWIN_SLICES.includes(j.leg) ? 'darwin-slices' : 'leg') : j.job);

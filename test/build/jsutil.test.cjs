@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { pyJson } = require('../libexec/clode-jsutil.cjs');
+const { pyJson } = require('../../libexec/clode-jsutil.cjs');
 
 test('matches python json.dumps(indent=2, sort_keys=True)', () => {
   // Python: json.dumps({"b":1,"a":"x’y"}, indent=2, sort_keys=True)

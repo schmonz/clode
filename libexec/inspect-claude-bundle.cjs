@@ -341,7 +341,7 @@ function doctorHookAnchorPresent(data) {
 // extractor's regex, pinned byte-identical by a test. Since 2026-11-21 (upstream 2.1.330's fourth
 // generator shape, whose bridge injection differs) it asks the extractor's own question,
 // snapshotGeneratorSite(): every shape lives once, in extract-claude-js.cjs's SNAPSHOT_GEN_SHAPES,
-// with the reasoning and the measurements; test/inspect.test.cjs fails if a mirror comes back.
+// with the reasoning and the measurements; test/build/inspect.test.cjs fails if a mirror comes back.
 // No already-patched alternative is needed (unlike _AUTOUPDATER_PATCHED below):
 // patchSnapshotBridge only APPENDS the exposure statement after the generator, so
 // the anchor survives its own patch verbatim.
@@ -455,7 +455,7 @@ function updateNoticeHookAnchorPresent(data) {
 // <=2.1.218, gate 2.1.219.., wrapped 2.1.270.., coded 2.1.281..) lives once, in
 // extract-claude-js.cjs's REMOTE_CONTROL_SHAPES, and remoteControlSite() is the same
 // exactly-once question the patch asks. This file used to mirror the regexes ("keep them
-// in step"); test/inspect.test.cjs now fails if a mirror comes back. Already-patched
+// in step"); test/build/inspect.test.cjs now fails if a mirror comes back. Already-patched
 // bundles carry the injected guard, so accept that marker too (mirrors the autoupdater
 // checks); it stops at `return`, so it holds for the string- and object-shaped injections.
 function remoteControlHookAnchorPresent(data) {
@@ -746,7 +746,7 @@ process.stdout.write(JSON.stringify({ keys, stubs, modules }));
     // A probe that was ASKED FOR and failed is an error with its reason, never `null`: null means "no --shim given",
     // and reading a failure as that dropped `coverage` from --json with exit 0, and made --strict claim "requires
     // --shim" though one was given. Seen 2026-11-25: under a loaded full suite the probe ran past a 30 s timeout and
-    // the only trace was test/inspect.test.cjs's "falsy". The timeout is a backstop against a wedged probe, not a
+    // the only trace was test/build/inspect.test.cjs's "falsy". The timeout is a backstop against a wedged probe, not a
     // budget: it is generous, and it says so when it fires.
     const started = Date.now();
     const out = spawnSync(node, ['-e', code, path.resolve(shimPath), JSON.stringify(specifiers)],

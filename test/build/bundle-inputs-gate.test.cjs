@@ -30,7 +30,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   ESBUILD_PIN, BUNDLE_SOURCE_ROOT, importedPackages, requiredPackages, bundleInputsRefusal,
-} = require('../scripts/bundle-inputs-gate.cjs');
+} = require('../../scripts/bundle-inputs-gate.cjs');
 
 // Writes { 'relative/path': 'contents' } into a throwaway tree and hands back its root.
 function fixture(t, files) {

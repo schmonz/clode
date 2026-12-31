@@ -10,7 +10,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { detectUpstreamFormat } = require('../libexec/upstream-format.cjs');
+const { detectUpstreamFormat } = require('../../libexec/upstream-format.cjs');
 
 const TRAILER = '\n---- Bun! ----\n';
 
@@ -183,7 +183,7 @@ const ONLINE = process.env.CLODE_OFFLINE !== '1';
 test('online: 2.1.337 linux-x64 is js; 2.1.339, 2.1.345 and 2.1.353 linux-x64 are machine-code',
   { skip: ONLINE ? false : 'CLODE_OFFLINE=1: run with `node test/run.mjs --online` (fetches ~1.1 GB)' },
   async () => {
-    const { downloadFile } = require('../libexec/clode-net.cjs');
+    const { downloadFile } = require('../../libexec/clode-net.cjs');
     const base = process.env.CLODE_RELEASES_URL || 'https://downloads.claude.ai/claude-code-releases';
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-upstream-format-'));
     try {

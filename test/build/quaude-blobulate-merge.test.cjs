@@ -7,7 +7,7 @@
 //
 // TASK 7: the merge driver call, the moduleMeta guard and the merger-version cache keying all
 // moved OUT of this file and into scripts/merge-step.mjs (a protocol-only component — see
-// test/merge-step.test.cjs, which now carries the assertions that used to live here against
+// test/build/merge-step.test.cjs, which now carries the assertions that used to live here against
 // quaude-blobulate.js's own source). What stays true of quaude-blobulate.js itself is narrower: it
 // recognises an already-merged staged graph (so it does not even bother spawning work for it —
 // no, it still spawns, but skips applying anything back), it does no merge work when there are
@@ -15,9 +15,9 @@
 // by calling the driver directly.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 
 // PURE: every check is a presence/absence assertion against the already-read
 // quaude-blobulate.js source.

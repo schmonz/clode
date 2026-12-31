@@ -20,16 +20,16 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 // Claude Code's runtime deps (deps/claude/package.json) — NOT clode's own;
-// clode has none (test/clode-self-deps.test.cjs).
+// clode has none (test/build/clode-self-deps.test.cjs).
 const NM = path.join(REPO, 'deps', 'claude', 'node_modules');
 const LIBEXEC = path.join(REPO, 'libexec');
 const {
   readDirectDeps, computeDepClosure, assertClosureMatchesLockfile,
   scanBareSpecifiers, scannableTexts, specifierPackageName, isBuiltinSpecifier, shimProvidedModules,
   assertNoUnknownBareSpecifiers, KNOWN_UNREACHABLE,
-} = require('../libexec/clode-build.cjs');
+} = require('../../libexec/clode-build.cjs');
 
 // Build a fake flat node_modules from {name: {dependencies}} — the layout npm
 // produces for this closure (no version conflicts, every package a direct child).
@@ -666,7 +666,7 @@ test('GATE (integration): the REAL extracted cli.cjs + bun-shim.cjs, scanned aga
   // the fix — the exact same distinction test/shim/shim-surface.test.cjs's
   // inputs() already draws for the same reason ("Point at the CACHE dir's
   // cli.cjs, not the per-test copy").
-  const { stageProviderCli, providerSkipReason } = require('./oracle-models.cjs');
+  const { stageProviderCli, providerSkipReason } = require('../oracle-models.cjs');
   const staged = stageProviderCli({ env: process.env });
   const skip = providerSkipReason(staged, 'no Bun-packaged CC provider');
   if (skip) { t.skip(skip); return; }

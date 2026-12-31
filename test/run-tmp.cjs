@@ -78,7 +78,7 @@ function writableDir(d) {
 // not inside the real one"). That check passed only while the root carried the runner's 8.3 alias (C:\Users\RUNNER~1),
 // which a textual prefix test does not see as C:\Users\runneradmin; once rootParent took the long name (fb01301) the
 // containment showed (CI windows-latest on 26149c8). RUNNER_TEMP (D:\a\_temp on a GitHub runner) is outside the home,
-// and test/bun-graph.test.cjs already goes there for room, since C: is the small volume.
+// and test/build/bun-graph.test.cjs already goes there for room, since C: is the small volume.
 // An operator on a box with no RUNNER_TEMP (a Windows dev box, whose TEMP is in the home) names one with
 // CLODE_TEST_TMP_PARENT: a directory outside the home, offered before RUNNER_TEMP.
 const TMP_PARENT_ENV = 'CLODE_TEST_TMP_PARENT';

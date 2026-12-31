@@ -361,7 +361,7 @@ const ENGINE_API_FLOOR = [
       + 'scripts/build-tjs.cjs extracts the cosmocc zip on the cosmo leg (provisionCosmocc), through libexec/unpack.cjs, '
       + 'which asks node:zlib only on an engine that has this binding and otherwise inflates with DecompressionStream '
       + '(the build-host entry below). That path reached node-shim\'s refusal in CI run 46018235655 before unpack '
-      + 'learned it; test/unpack-build-host.test.cjs now extracts a real zip and tar.gz on the bootstrap engine (when '
+      + 'learned it; test/build/unpack-build-host.test.cjs now extracts a real zip and tar.gz on the bootstrap engine (when '
       + 'cached) and on the stand-in, and requires an empty CLODE_ENGINE_FLOOR_LOG. The other caller outside node-shim '
       + 'and bun-shim, scripts/build-templates-manifest.mjs, runs under node in pack.yml and release.yml. On an engine '
       + 'without it node-shim REFUSES the call (ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so '

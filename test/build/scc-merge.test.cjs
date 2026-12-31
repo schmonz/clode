@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { mergeGroup, declaredNames, assertNoRenamedFixedNames } = require('../libexec/scc-merge.cjs');
+const { mergeGroup, declaredNames, assertNoRenamedFixedNames } = require('../../libexec/scc-merge.cjs');
 
 const META = {
   '/g/a.js': { requires: ['/g/b.js'], exports: ['ay'], locals: ['shared', 'ay', '<class_fields_init>'] },
@@ -299,12 +299,12 @@ test('mergeGroup renames a genuinely colliding "as" declaration while leaving th
 // files cannot drift apart silently.
 const fs = require('node:fs');
 const path = require('node:path');
-const LOADER_PATH = path.join(__dirname, '..', 'libexec', 'node-shim', 'loader.cjs');
-const MERGER_PATH = path.join(__dirname, '..', 'libexec', 'scc-merge.cjs');
+const LOADER_PATH = path.join(__dirname, '../..', 'libexec', 'node-shim', 'loader.cjs');
+const MERGER_PATH = path.join(__dirname, '../..', 'libexec', 'scc-merge.cjs');
 // The DRIVER is under the same constraint for the same reason: libexec/clode-extract.cjs
 // require()s it, and a clode-native runs clode-extract UNDER the node-shim loader — so the
 // loader's CJS text transforms see this file too.
-const DRIVER_PATH = path.join(__dirname, '..', 'libexec', 'graph-scc-merge.cjs');
+const DRIVER_PATH = path.join(__dirname, '../..', 'libexec', 'graph-scc-merge.cjs');
 
 function shimDynImportTransform() {
   const loaderSrc = fs.readFileSync(LOADER_PATH, 'utf8');
@@ -412,7 +412,7 @@ test('a colliding named import keeps its real export name when loaded through th
 // BEFORE the merged module, and the build dies with
 // `could not load '/$bunfs/root/__clode-scc-0.js'`. Measured on the first real 2.1.248 build.
 // Asserted here against the REAL depsOf so the two files cannot drift apart silently.
-const { depsOf } = require('../libexec/bun-graph-plan.cjs');
+const { depsOf } = require('../../libexec/bun-graph-plan.cjs');
 
 test("depsOf sees each shim's dependency on the merged module", () => {
   const r = mergeGroup(['/g/a.js', '/g/b.js'], SRC, meta, 0);

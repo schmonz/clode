@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const { warnAppletSkew, rewriteSnapshot } = require('../libexec/bun-shim.cjs');
+const { warnAppletSkew, rewriteSnapshot } = require('../../libexec/bun-shim.cjs');
 
 const SKIP = process.platform === 'win32'
   ? 'POSIX-shell snapshot generation and sourcing have no Windows analog' : false;
