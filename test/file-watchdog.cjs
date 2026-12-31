@@ -43,7 +43,7 @@ const OVERRIDES = {
     why: 'builds a tjs from source with no node on PATH; its spawnSync allows 60 minutes (cold vendor build)' },
   'test/build-host-stale-engine.test.cjs': { ms: 65 * 60 * 1000,
     why: 'rebuilds a stale host engine; its spawnSync allows 60 minutes (cold vendor build)' },
-  'test/clode-native.test.cjs': { ms: 80 * 60 * 1000,
+  'test/e2e/clode-native.test.cjs': { ms: 80 * 60 * 1000,
     why: 'its two native builds are bounded by CPU work and stalls, each with a 30-minute wall ceiling for a starved box '
       + '(measured 869 s under 16 CPU hogs); with its 5-minute bootstrap, 5-minute node fetch and short rows, its own '
       + 'limits sum to about 76 minutes' },

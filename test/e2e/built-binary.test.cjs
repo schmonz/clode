@@ -4,10 +4,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, firstRun, buildQuaude, buildProduct, exeName } = require('./built-binary.cjs');
-const { pinnedNode, PINNED_NODE_ABSENT } = require('./pinned-node-store.cjs');
-const { stripComments } = require('./strip-comments.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, firstRun, buildQuaude, buildProduct, exeName } = require('../built-binary.cjs');
+const { pinnedNode, PINNED_NODE_ABSENT } = require('../pinned-node-store.cjs');
+const { stripComments } = require('../strip-comments.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 test('builtQuaude returns a real executable, or a reason it could not', () => {
   const r = builtQuaude();
@@ -57,7 +57,7 @@ test('without an engine or a provider it is a skip that says so, and nothing is 
 // THE NODE A NAUDE EMBEDS IS A PRECONDITION (pinned-node-store.cjs): a suite declared offline fetches nothing, and a fetch
 // that failed is not a product failure.
 test('pinnedNode: the first store that holds it; offline and absent is a skip naming the command, and nothing is fetched', () => {
-  const { nodeBinPath } = require('../libexec/clode-node.cjs');
+  const { nodeBinPath } = require('../../libexec/clode-node.cjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-node-'));
   try {
     const put = (store) => { const p = nodeBinPath({ CLODE_NODES: store }); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); };
@@ -171,8 +171,8 @@ test('naudeBeside: no naude without a native that runs, and one of another versi
 });
 
 test('naudeNotHere is the matrix\'s own answer for this platform', () => {
-  const { naudeOn, pinnedEngine } = require('./fidelity/matrix/applicability.cjs');
-  const { hostPlatform } = require('./fidelity/matrix/report-cell.cjs');
+  const { naudeOn, pinnedEngine } = require('../fidelity/matrix/applicability.cjs');
+  const { hostPlatform } = require('../fidelity/matrix/report-cell.cjs');
   assert.strictEqual(!!naudeNotHere(), naudeOn(hostPlatform(), pinnedEngine(process.env)).runs === false || /musl/.test(naudeNotHere() || ''));
   if (naudeNotHere()) assert.strictEqual(typeof builtNaude().skip, 'string', 'and nothing is built there');
 });
@@ -196,7 +196,7 @@ const BUILDS_ITSELF = {
   'test/built-binary.cjs': 'buildProduct itself',
   'test/quaude-build.test.cjs': 'judges the build: asserts its status and output; names the file with exeName',
   'test/quaude-naude-updateguard.test.cjs': 'asserts both builds\' status; names the files with exeName',
-  'test/clode-native.test.cjs': 'judges `clode bootstrap` and the builds the native clode runs; names the files with exeName',
+  'test/e2e/clode-native.test.cjs': 'judges `clode bootstrap` and the builds the native clode runs; names the files with exeName',
   'test/quaude-cross-blobulate.test.cjs': 'judges a cross bootstrap, named .exe, which nothing spawns',
   'test/runtimes/node/naude-cross-build.test.cjs': 'judges a macos-amd64 cross-build, whatever the host',
   'test/clode-build.test.cjs': 'builds that must be refused',
@@ -225,11 +225,11 @@ function testSources() {
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
       else if (/\.[cm]?js$/.test(e.name) && p !== __filename) {
-        out.push({ file: path.relative(path.join(__dirname, '..'), p).split(path.sep).join('/'), text: stripComments(fs.readFileSync(p, 'utf8')) });
+        out.push({ file: path.relative(path.join(__dirname, '../..'), p).split(path.sep).join('/'), text: stripComments(fs.readFileSync(p, 'utf8')) });
       }
     }
   };
-  walk(__dirname);
+  walk(path.join(__dirname, '..'));
   return out;
 }
 guardTests(defineGuard({

@@ -11,7 +11,7 @@
 // `from"/$bunfs/root/chunk-<hash>.js"` imports. `clode build` broke for every user
 // on every platform, native and cross.
 //
-// Two layers, same doctrine as test/regression.test.cjs:
+// Two layers, same doctrine as test/e2e/regression.test.cjs:
 //
 //   1. SELF-CONTAINED (always runs): synthetic bundles in BOTH shapes prove the
 //      extractor (a) still carves the CJS shape and (b) recognizes the split-ESM

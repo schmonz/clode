@@ -3,8 +3,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { sandbox, REPO, NODE } = require('./e2e.cjs');
-const cpaths = require('../libexec/clode-paths.cjs');
+const { sandbox, REPO, NODE } = require('../e2e.cjs');
+const cpaths = require('../../libexec/clode-paths.cjs');
 
 const BIN = path.join(REPO, 'scripts', 'stage0.mjs');
 
@@ -101,7 +101,7 @@ test('clode --help advertises the update-signal subcommand the table declares', 
   // INFERS Anthropic's direction of travel from a changelog; it is never authoritative
   // and never downloads). Task 6 REMOVED `clode watch`: the table is the only spelling
   // there is, and help advertises exactly it.
-  const { SURFACE } = require('../libexec/cli-surface.cjs');
+  const { SURFACE } = require('../../libexec/cli-surface.cjs');
   assert.ok('read-anthropic-tea-leaves' in SURFACE.verbs, 'the table must declare the verb');
   const sbx = sandbox(t);
   const r = run(sbx, ['--help']);

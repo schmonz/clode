@@ -5,7 +5,7 @@
 //   node test/update-mock-golden.cjs
 // then review `git diff test/golden-mock-shas.json`.
 //
-// Uses the SAME compute as test/regression.test.cjs (test/mock-bundle.cjs -> mockShas),
+// Uses the SAME compute as test/e2e/regression.test.cjs (test/mock-bundle.cjs -> mockShas),
 // so a clean run with unchanged tools reproduces the manifest byte-for-byte. Unlike the
 // provider-based manifest, this needs no provider binaries — it always runs.
 const fs = require('node:fs');

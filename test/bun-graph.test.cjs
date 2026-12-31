@@ -1,7 +1,7 @@
 // Characterization for libexec/bun-graph.cjs — the decoder for Bun's standalone module
 // graph, which is how clode sees a CODE-SPLIT bundle (Claude Code 2.1.243+) at all.
 //
-// Two layers, same doctrine as test/regression.test.cjs:
+// Two layers, same doctrine as test/e2e/regression.test.cjs:
 //
 //   1. ALWAYS-ON, hermetic. Synthetic bytes, no provider needed. These assert the
 //      REFUSALS, because the decoder's whole value is that it throws instead of

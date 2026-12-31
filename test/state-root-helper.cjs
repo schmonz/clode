@@ -7,8 +7,8 @@
 //   - `HOME=<tmp> node --test test/foo.test.cjs` run standalone (run.mjs never
 //     executes, so process.env.CLODE_STATE_ROOT is simply unset), or
 //   - CI, which invokes several of these files directly, not through run.mjs
-//     (.github/workflows/ci.yml runs test/clode-native.test.cjs and
-//     test/e2e-tui-tjs.test.cjs by name).
+//     (.github/workflows/ci.yml runs test/e2e/clode-native.test.cjs and
+//     test/e2e/e2e-tui-tjs.test.cjs by name).
 // In both cases `...process.env` alone silently falls through to the real
 // HOME/XDG state dir -- clode-paths.cjs's own documented precedence is
 // CLODE_STATE_ROOT > XDG_* > HOME -- and a `clode build` that reaches

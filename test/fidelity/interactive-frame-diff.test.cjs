@@ -4,7 +4,7 @@
 // OSC-8 target.
 //
 // WHY A SECOND FILE BESIDE interactive-render-diff. That one compares
-// ANSI-stripped text lines, and test/frame-diff.test.cjs proves it is blind to
+// ANSI-stripped text lines, and test/e2e/frame-diff.test.cjs proves it is blind to
 // three of the four ways a screen model corrupts a frame (a moved wide-glyph
 // spacer, an SGR-only change, an OSC-8-only change). This is the instrument that
 // judged Bun.ant.CellSegmenter (709 differing cell-classes -> 0 on 2.1.278), and

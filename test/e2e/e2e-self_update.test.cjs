@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { spawnSync } = require('node:child_process');
-const { sandbox, mkProvider, REPO, NODE } = require('./e2e.cjs');
+const { sandbox, mkProvider, REPO, NODE } = require('../e2e.cjs');
 
 const BIN = path.join(REPO, 'scripts', 'stage0.mjs');
 

@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { sandbox, mkProvider, REPO, NODE } = require('./e2e.cjs');
+const { sandbox, mkProvider, REPO, NODE } = require('../e2e.cjs');
 
 const BIN = path.join(REPO, 'scripts', 'stage0.mjs');
 
@@ -42,7 +42,7 @@ test('--help prints clode-specific options and exits 0', (t) => {
   // globals come from the table rather than from a copy of the heading text here (the
   // old `/Options:/` pinned a heading the table now owns and words differently — it
   // says which position the globals are accepted in).
-  const { SURFACE } = require('../libexec/cli-surface.cjs');
+  const { SURFACE } = require('../../libexec/cli-surface.cjs');
   for (const global of Object.keys(SURFACE.globals)) {
     assert.ok(r.output.includes(global), `help must document the global ${global}`);
   }
@@ -55,6 +55,6 @@ test('--verbose composes as a leading flag before --help (no more any-position s
   assert.strictEqual(r.status, 0);
   // TAGLINE is exported by libexec/cli-surface.cjs for exactly this: the tagline is the
   // table's text now, so this file reads it instead of keeping a second copy.
-  const { TAGLINE } = require('../libexec/cli-surface.cjs');
+  const { TAGLINE } = require('../../libexec/cli-surface.cjs');
   assert.ok(r.output.includes(TAGLINE), 'help must carry the table tagline');
 });

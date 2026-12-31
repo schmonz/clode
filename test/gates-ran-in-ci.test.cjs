@@ -375,7 +375,7 @@ test('NO_ENGINE_SKIP is what the tests that need an engine say, read from the tr
   assert.deepStrictEqual(said.filter((r) => !G.NO_ENGINE_SKIP.test(r.reason)), [], 'a missing engine said in words NO_ENGINE_SKIP (test/ci-gates.cjs) does not know');
   // the reasons that come by another road
   for (const [file, re] of [
-    ['borrowed-login.test.cjs', /'(needs an engine and [^']+)'/],
+    ['e2e/borrowed-login.test.cjs', /'(needs an engine and [^']+)'/],
     ['built-binary.cjs', /skip: '(no tjs engine binary [^']+)'/],
     ['graph-runner.test.cjs', /'(no engine: neither [^']+)'/],
     ['../libexec/clode-extract.cjs', /'(need the engine\\'s own report[^']*)/],
@@ -858,9 +858,9 @@ test('F3 requires the real menu comparison even if its controls ran and a Darwin
     assert.ok(G.checkRan(bad).findings.some(f => f.includes(live.name)));
     assert.match(G.checkSkippedEverywhere(bad).findings.join('\n'), /doctor-screen-gone/);
   }
-  good.records.set('test-macos-latest', [rec('lent login', { file: 'test/borrowed-login.test.cjs',
+  good.records.set('test-macos-latest', [rec('lent login', { file: 'test/e2e/borrowed-login.test.cjs',
     skip: 'live-render opt-in only on darwin' })]);
-  assert.match(G.checkSkippedEverywhere(good).findings.join('\n'), /DARK: test\/borrowed-login/);
+  assert.match(G.checkSkippedEverywhere(good).findings.join('\n'), /DARK: test\/e2e\/borrowed-login/);
 });
 
 test('gates-ran-in-ci: a gate file is accounted test by test, skips only by name', () => {

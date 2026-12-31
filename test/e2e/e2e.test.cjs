@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { sandbox } = require('./e2e.cjs');
+const { sandbox } = require('../e2e.cjs');
 
 test('sandbox builds a constructed-clean env with no ambient leak', (t) => {
   process.env.CLODE_LEAK_CANARY = 'leaked';

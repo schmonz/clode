@@ -5,7 +5,7 @@
 // provider here, `clode build` failing is the product failing, so buildProduct throws and the test that asked is red.
 // It used to be a skip, and eight Windows tests were green for weeks saying "clode build failed" (CI 51849239267):
 // each named its output `quaude`, a file Windows cannot spawn, so the build's own smoke died. Every test that builds a
-// quaude or a naude to drive goes through buildProduct, which names it; test/built-binary.test.cjs holds them to both.
+// quaude or a naude to drive goes through buildProduct, which names it; test/e2e/built-binary.test.cjs holds them to both.
 //
 // The umbrella's phase 3 rule: the suite drives the BUILT product, not the source
 // tree. This is the ONE seam every gated-on-a-built-quaude test calls through.

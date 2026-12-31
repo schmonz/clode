@@ -40,7 +40,7 @@
 //     is inside the ratcheted test/ tree, so it costs a count and nothing else.
 //   - It does not read man/clode.1's mdoc macro form (`.Cm watch`, `.Nm Cm fetch` with no
 //     ingredient after it): those are not text a shell would accept, and
-//     test/e2e-man.test.cjs ALREADY gates exactly those four shapes by name. Duplicating them
+//     test/e2e/e2e-man.test.cjs ALREADY gates exactly those four shapes by name. Duplicating them
 //     here would be a second place to keep true, which is the defect this phase is about.
 //
 // THE OPERATIVE RULE FOR "IS THIS SITE EXEMPT" (the sibling states one; this is ours, and it

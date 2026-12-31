@@ -5,14 +5,14 @@
 // THE CLASS. `capture(sbx, { seconds: N, thenHex: ['HEX@DELAY'] })` and its cell-frame siblings
 // read "what is on screen N seconds after spawn", with keystrokes at fixed delays: a guess about
 // how fast the box is. A loaded box outruns the guess. The full suite at 91e96b5 took a BLANK frame
-// in test/frame-diff.test.cjs (node had not painted inside its 1.2 s window) and failed two rows on
+// in test/e2e/frame-diff.test.cjs (node had not painted inside its 1.2 s window) and failed two rows on
 // it; alone they passed 3 in 3. The fix (46281f2) and every conversion after it take each frame
 // once its output has been heard and has settled: test/e2e-pty.cjs's captureSession / captureBoot,
 // a send step held `until` its answer is on screen.
 //
 // TWO LAYERS. The MECHANISM is test/e2e-pty.cjs's driveArgs, which every capture goes through: it
 // refuses a `seconds` window without a written `fixedWindowBecause`, and a timed option inside a
-// script (test/e2e-pty.test.cjs proves both). This guard is the TEXT layer over what the mechanism
+// script (test/e2e/e2e-pty.test.cjs proves both). This guard is the TEXT layer over what the mechanism
 // cannot see: a fixed window spelled outside the helpers (a shell script running tui-screen.cjs
 // with a SECONDS argument, as test/refresh-doctor-golden.sh did), and every `fixedWindowBecause`
 // reason, so a reason is a reviewed allowlist entry rather than a string anyone can type.
@@ -48,11 +48,11 @@ const DEFINERS = {
 // Every other file that spells a fixed window: { count, why }. Nothing that drives a real TUI is
 // here. Measured 2026-11-24 after the conversions (each spelling listed in the reason).
 const ALLOWED = {
-  'test/e2e-pty.test.cjs': { count: 10, why: 'unit tests of driveArgs, nothing spawned: the argument shape of a reasoned '
+  'test/e2e/e2e-pty.test.cjs': { count: 10, why: 'unit tests of driveArgs, nothing spawned: the argument shape of a reasoned '
     + 'fixed window (seconds + fixedWindowBecause, and the TUI_SCREEN argv it yields), and the windows the mechanism must '
     + 'refuse (seconds 1.2 unreasoned, seconds 9 with a blank reason, thenHex in a script, seconds 5 in a script and '
     + 'the error naming it) beside the empty thenHex it lets through' },
-  'test/tui-screen-script.test.cjs': { count: 5, why: 'unit tests of tui-screen.cjs parseArgs for the CLI\'s '
+  'test/e2e/tui-screen-script.test.cjs': { count: 5, why: 'unit tests of tui-screen.cjs parseArgs for the CLI\'s '
     + 'human-facing timed flags (--then-hex needs @DELAY, in the test name and two calls; --send-hex parses): nothing spawned' },
 };
 
@@ -108,7 +108,7 @@ function readTestTree() {
   return files;
 }
 
-// test/frame-diff.test.cjs as it was at 91e96b5, the line that took the blank frame.
+// test/e2e/frame-diff.test.cjs as it was at 91e96b5, the line that took the blank frame.
 const FRAME_DIFF_OLD_LINE = "const { captureFrame } = require('./e2e-pty.cjs');\n"
   + '    FRAMES[name] = captureFrame(SBX, { seconds: 1.2, rows: ROWS, cols: COLS, cmd: [process.execPath, script], env: DRIVER_ENV });\n';
 
@@ -118,13 +118,13 @@ guardTests(defineGuard({
   floor: 100,
   read: () => ({ files: readTestTree() }),
   scan: scanFixedWindows,
-  control: () => ({ files: { ...readTestTree(), 'test/frame-diff.test.cjs': FRAME_DIFF_OLD_LINE } }),
+  control: () => ({ files: { ...readTestTree(), 'test/e2e/frame-diff.test.cjs': FRAME_DIFF_OLD_LINE } }),
 }));
 
 test('the control is frame-diff\'s old line, counted once, and the converted file counts none', () => {
-  assert.strictEqual(countFixedWindows('test/frame-diff.test.cjs', FRAME_DIFF_OLD_LINE), 1);
-  const now = fs.readFileSync(path.join(REPO, 'test', 'frame-diff.test.cjs'), 'utf8');
-  assert.strictEqual(countFixedWindows('test/frame-diff.test.cjs', now), 0);
+  assert.strictEqual(countFixedWindows('test/e2e/frame-diff.test.cjs', FRAME_DIFF_OLD_LINE), 1);
+  const now = fs.readFileSync(path.join(REPO, 'test', 'e2e', 'frame-diff.test.cjs'), 'utf8');
+  assert.strictEqual(countFixedWindows('test/e2e/frame-diff.test.cjs', now), 0);
 });
 
 test('exact count both ways: one spelling too many, one too few, and an entry for a missing file are each a finding', () => {

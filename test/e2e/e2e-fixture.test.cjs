@@ -3,8 +3,8 @@ const assert = require('node:assert');
 const path = require('node:path');
 const fs = require('node:fs');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { sandbox, mkProvider, REPO, NODE } = require('./e2e.cjs');
-const { updaterOff } = require('./updater-off.cjs');
+const { sandbox, mkProvider, REPO, NODE } = require('../e2e.cjs');
+const { updaterOff } = require('../updater-off.cjs');
 
 // Port of test_fixture.bats. NOT a runClode test: it drives mkfixture.cjs +
 // libexec/extract-claude-js.cjs and boots the carved cli.cjs directly under Node,

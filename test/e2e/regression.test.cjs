@@ -16,10 +16,10 @@
 // then inspect-claude-bundle.cjs <cli.cjs> --json -> sha256(stdout) == inspect_json_sha256.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { VERSIONS, providerBin, shasForBinary } = require('./golden-shas-lib.cjs');
-const { mockShas } = require('./mock-bundle.cjs');
-const MANIFEST = require('./golden-shas.json');
-const MOCK_GOLDEN = require('./golden-mock-shas.json');
+const { VERSIONS, providerBin, shasForBinary } = require('../golden-shas-lib.cjs');
+const { mockShas } = require('../mock-bundle.cjs');
+const MANIFEST = require('../golden-shas.json');
+const MOCK_GOLDEN = require('../golden-mock-shas.json');
 
 // Layer 1: the reliable, always-on signal.
 test('extract+inspect sha parity for the self-contained mock bundle', () => {

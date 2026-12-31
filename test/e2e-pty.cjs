@@ -23,9 +23,9 @@ const TUI_SCREEN = path.join(REPO, 'test', 'tui-screen.cjs');
 // POSIX ONLY, via the one shared decision (node-shim-helper.cjs's
 // wantsTrampoline). 'MZ' is also the head of every Windows PE — node.exe
 // included — so gating on the magic alone turned every win32 spawn into
-// `/bin/sh …`, which ConPTY cannot find: all of test/frame-diff.test.cjs failed
+// `/bin/sh …`, which ConPTY cannot find: all of test/e2e/frame-diff.test.cjs failed
 // with node-pty's "File not found: " on windows-latest (CI run 36039332441,
-// 2026-09-24). `platform` is injectable so test/e2e-pty.test.cjs can pin the
+// 2026-09-24). `platform` is injectable so test/e2e/e2e-pty.test.cjs can pin the
 // win32 answer on every host.
 const { apeCmd } = require('../libexec/ape-exec.cjs');
 
@@ -69,7 +69,7 @@ function seedClaudeProfile(home, opts = {}) {
 //
 // A FIXED WINDOW NEEDS A WRITTEN REASON. A capture taken `seconds` after spawn, with keystrokes
 // at fixed delays, is a guess about how fast the box is, and a loaded box outruns it: the full
-// suite at 91e96b5 took a BLANK frame in test/frame-diff.test.cjs (node had not painted inside its
+// suite at 91e96b5 took a BLANK frame in test/e2e/frame-diff.test.cjs (node had not painted inside its
 // 1.2 s window) and two rows failed on it. A session (captureSession) takes each frame once its
 // output has been heard and has settled, and waits on `until` text for a reply. So a fixed
 // window is refused unless opts.fixedWindowBecause says why the clock itself is what is tested;

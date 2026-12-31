@@ -28,7 +28,7 @@
 //    default, so this SKIPS rather than lying" -- which stopped being true once task 3
 //    wired this file to builtQuaude(): a built quaude is no longer absent by default,
 //    so this file spawns the REAL bundle on every run. That is the exact hazard
-//    test/fidelity/update-notify.pty.test.cjs and test/e2e-ctrlz-tui.test.cjs are
+//    test/fidelity/update-notify.pty.test.cjs and test/e2e/e2e-ctrlz-tui.test.cjs are
 //    gated for, and `doctor` turns out to be a WORSE case than either, not an
 //    exception to them. Measured on this box 2026-09-13 by putting a logging `security`
 //    shim ahead of /usr/bin/security on PATH and running native `claude doctor`:

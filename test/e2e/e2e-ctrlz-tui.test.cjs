@@ -21,11 +21,11 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const { sandbox, REPO } = require('./e2e.cjs');
-const { seedClaudeProfile, captureSession, frameText } = require('./e2e-pty.cjs');
-const { tjsPath } = require('./node-shim-helper.cjs');
-const { liveRenderSkipReason } = require('./live-render-helper.cjs');
-const { builtQuaude } = require('./built-binary.cjs');
+const { sandbox, REPO } = require('../e2e.cjs');
+const { seedClaudeProfile, captureSession, frameText } = require('../e2e-pty.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
+const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { builtQuaude } = require('../built-binary.cjs');
 
 const MARKER = 'ctrlz-survivor-73';
 

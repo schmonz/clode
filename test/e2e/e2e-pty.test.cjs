@@ -10,7 +10,7 @@
 // starts with 'MZ' (node.exe included), so drive() turned [process.execPath, script]
 // into a /bin/sh spawn; node-pty/ConPTY found no `/bin/sh` on PATH and reported
 // "File not found: " (an empty name — node-pty 1.1.0 path_util returns "" on no
-// match). Every test/frame-diff.test.cjs test failed that way on windows-latest
+// match). Every test/e2e/frame-diff.test.cjs test failed that way on windows-latest
 // (CI run 36039332441, 2026-09-24, at 54de06b). The decision is now the one shared
 // wantsTrampoline(platform, isApe): the trampoline is a POSIX ENOEXEC workaround and
 // Windows loads an MZ file natively.
@@ -22,8 +22,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { sandbox } = require('./e2e.cjs');
-const { seedClaudeProfile, apeCmd } = require('./e2e-pty.cjs');
+const { sandbox } = require('../e2e.cjs');
+const { seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
 
 test('seedClaudeProfile writes a cwd-keyed trusted profile', (t) => {
   const sbx = sandbox(t);
@@ -69,8 +69,8 @@ test('apeCmd: non-arrays and empty commands pass through untouched', () => {
 
 // captureSession's two pure halves: the driver arguments a script turns into, and the
 // refusal to read anything but a whole frame sequence out of the driver's stdout.
-const { driveArgs, parseSession, TUI_SCREEN } = require('./e2e-pty.cjs');
-const HARNESS = require('../scripts/platform-tag.cjs').harnessDir(require('./e2e.cjs').REPO);
+const { driveArgs, parseSession, TUI_SCREEN } = require('../e2e-pty.cjs');
+const HARNESS = require('../../scripts/platform-tag.cjs').harnessDir(require('../e2e.cjs').REPO);
 
 test('driveArgs: a script run passes the script file and every settle limit to the driver', (t) => {
   const sbx = sandbox(t);
@@ -112,7 +112,7 @@ test('driveArgs: a fixed window without fixedWindowBecause is refused, and so is
 });
 
 test('frameText: a cell frame reads as the text screen, a wide glyph once, trailing space trimmed', () => {
-  const { frameText } = require('./e2e-pty.cjs');
+  const { frameText } = require('../e2e-pty.cjs');
   const cell = (c, w = 1) => ({ c, w, f: '0:-1', b: '0:-1', a: 0, l: null });
   const wide = String.fromCodePoint(0x4e2d);
   const frame = { format: 'clode-frame-v1', cols: 4, rows: 2, links: true,
@@ -133,7 +133,7 @@ test('parseSession: anything but a whole frame sequence throws, carrying the dri
 // Exit 4 (tui-screen.cjs stopChild: the driven TUI outlived its stop) fails every shared capture, so each PTY gate
 // inherits the check (fix round 1 of CI 44460009323).
 test('a driver that reports a leaked TUI (exit 4) fails capture, frame and session parsing alike', () => {
-  const { refuseLeak } = require('./e2e-pty.cjs');
+  const { refuseLeak } = require('../e2e-pty.cjs');
   const leaked = { status: 4, signal: null, stdout: '{"format":"clode-frames-v1","frames":[]}',
     stderr: 'tui-screen: the child (pid 7) was still running 15000ms after it was killed' };
   assert.throws(() => refuseLeak(leaked), /outlived the driver \(exit 4\): .*pid 7\) was still running/);
@@ -143,7 +143,7 @@ test('a driver that reports a leaked TUI (exit 4) fails capture, frame and sessi
 });
 
 test('a seeded project is trusted under the key upstream looks it up by: normalized, and on Windows with /', () => {
-  const { trustKey } = require('./e2e-pty.cjs');
+  const { trustKey } = require('../e2e-pty.cjs');
   assert.strictEqual(trustKey('D:\\a\\clode\\clode', 'win32'), 'D:/a/clode/clode');
   assert.strictEqual(trustKey('D:\\a\\clode\\.\\clode', 'win32'), 'D:/a/clode/clode');
   assert.strictEqual(trustKey('/Users/x/./proj', 'darwin'), '/Users/x/proj');

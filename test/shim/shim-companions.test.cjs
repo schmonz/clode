@@ -43,7 +43,7 @@ const SITES = [
   'libexec/naude-entry.cjs',
   'test/isolated-shim.cjs',
   'test/oracle-models.cjs',
-  'test/e2e-fixture.test.cjs',
+  'test/e2e/e2e-fixture.test.cjs',
   'test/graph-runner.test.cjs',
 ];
 

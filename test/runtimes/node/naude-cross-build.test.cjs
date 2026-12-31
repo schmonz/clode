@@ -31,7 +31,7 @@ const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 const PIN = require('../../../deps/clode/node-pin.json');
 
 // Same resolution convention as the other live-provider suites
-// (test/runtimes/node/naude-smoke.test.cjs, test/clode-native.test.cjs): this task's named
+// (test/runtimes/node/naude-smoke.test.cjs, test/e2e/clode-native.test.cjs): this task's named
 // opt-in var first, then the wider CLODE_CLAUDE_BIN, then the conventional
 // install paths.
 function providerBin() {
@@ -92,7 +92,7 @@ test('clode build naude --target macos-amd64: cross-built naude boots under Rose
 
   // Persistent-store overrides let a caller (or a re-run) skip the ~40MB
   // pinned x64-node download and re-extraction — same convention as
-  // test/clode-native.test.cjs's acceptance 4 (CLODE_NODES). Absent, a
+  // test/e2e/clode-native.test.cjs's acceptance 4 (CLODE_NODES). Absent, a
   // hermetic per-run store lives under DIR instead of the shared
   // ~/.local/share/clode/{cache,nodes}.
   const env = {

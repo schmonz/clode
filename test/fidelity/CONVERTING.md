@@ -136,7 +136,7 @@ text (`frameText(frame)`) — never model prose. Real exports:
 `seedClaudeProfile(home, opts)`, `captureSession(sbx, opts)`,
 `captureBoot(sbx, opts)`, `frameText(frame)`, where `sbx` is a `sandbox()` from
 `test/e2e.cjs` (`{dir, home, stateRoot, env}`). Live examples:
-`test/e2e-tui-tjs.test.cjs` and this task's
+`test/e2e/e2e-tui-tjs.test.cjs` and this task's
 `test/fidelity/stale-frames.pty.test.cjs`.
 
 **Never a fixed window.** A session is a script of steps (`send` a hex
@@ -145,7 +145,7 @@ keystroke, optionally held `until` some text is on screen; `resize`;
 that step has been heard and has then gone quiet (see `test/tui-screen.cjs`'s
 `SCRIPT_DEFAULTS` for the measured windows). The old form, "read the screen
 `seconds` after spawn, keys at `@<delay>`", is a guess about the box's speed
-that a loaded box outruns: `test/frame-diff.test.cjs` took a BLANK frame that
+that a loaded box outruns: `test/e2e/frame-diff.test.cjs` took a BLANK frame that
 way in a full-suite run. `test/e2e-pty.cjs` refuses a `seconds` window without
 a written `fixedWindowBecause`, and `test/fixed-window-captures.test.cjs` holds
 every such reason in `test/**` to an allowlist. Assert the frame `settled`: a
@@ -302,5 +302,5 @@ test('<row: a full turn produces the expected side effect>', async (t) => {
 |---|---|---|---|
 | deterministic engine behavior (fs/signals/spawn/env) | (a1) | `node-shim-helper.cjs` | `test/shim/node-shim-large-output.test.cjs`, `test/shim/node-shim-cloexec.test.cjs` |
 | deterministic behavior needing the full bundled CLI | (a2) | `oracle-models.cjs` | `test/shim/node-shim-roundtrip-oracle.test.cjs` |
-| interactive TUI / render | (b) | `e2e-pty.cjs` + `tui-screen.cjs`, gated `CLODE_LIVE_RENDER` | `test/e2e-tui-tjs.test.cjs`, `test/fidelity/stale-frames.pty.test.cjs` |
+| interactive TUI / render | (b) | `e2e-pty.cjs` + `tui-screen.cjs`, gated `CLODE_LIVE_RENDER` | `test/e2e/e2e-tui-tjs.test.cjs`, `test/fidelity/stale-frames.pty.test.cjs` |
 | model-nondeterministic (turns, tools, MCP, subagents) | (c) | `mock-anthropic-helper.cjs` + `oracle-models.cjs` | `test/shim/node-shim-agentic.test.cjs` |

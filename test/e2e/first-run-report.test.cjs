@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { parseChunkLog, stepFindings, renderTranscript } = require('../scripts/lib/first-run-report.cjs');
+const { parseChunkLog, stepFindings, renderTranscript } = require('../../scripts/lib/first-run-report.cjs');
 
 const kinds = (f) => f.map((x) => x.kind);
 
@@ -24,7 +24,7 @@ test('first-run report: silence, a wide line, a failed or stopped step', () => {
 });
 
 test('first-run harness: the user hands in nothing (no CLODE_*, no Claude Code variable, an empty HOME)', async () => {
-  const { userEnv } = await import('../scripts/first-run.mjs');
+  const { userEnv } = await import('../../scripts/first-run.mjs');
   const env = userEnv({ PATH: '/usr/bin', home: '/h', tmp: '/t' });
   assert.deepStrictEqual(Object.keys(env).sort(), ['CLODE_AUTOUPDATER_BECAUSE', 'HOME', 'LANG', 'PATH', 'TERM', 'TMPDIR']);
   assert.strictEqual(env.HOME, '/h');

@@ -160,7 +160,7 @@ function removeOwnSuiteHome(dir, { rm = fs.rmSync, lstat = fs.lstatSync } = {}) 
 }
 // Remove `dir` recursively, or throw an Error naming each entry under it that refused removal (by path, code and
 // mode), never node's bare root-only EPERM. Shared by the suite home's exit hook and by tests' own after() cleanups
-// (test/e2e-tui-tjs.test.cjs), which used to swallow the failure. `what` labels the dir in the message.
+// (test/e2e/e2e-tui-tjs.test.cjs), which used to swallow the failure. `what` labels the dir in the message.
 function removeNamingRefusals(dir, { rm = fs.rmSync, lstat = fs.lstatSync, what = 'the test directory' } = {}) {
   try { rm(dir, { recursive: true, force: true }); } catch (e) { throw refusedRemoval(dir, e, rm, lstat, what); }
 }

@@ -123,7 +123,7 @@ const MISATTRIBUTED = '  misattributed:\n    runs-on: ubuntu-latest\n    steps:\
   + '      - name: Install the runtime dep closure\n        run: npm ci --prefix deps/claude\n'
   + '      - name: Install the Claude provider\n        run: npm i -g @anthropic-ai/claude-code@"$V"\n'
   + '      - name: mark the engine executable\n        run: chmod +x tjs\n'
-  + '      - name: the native builder BUILDS THE PRODUCT\n        id: build\n        run: node --test test/clode-native.test.cjs\n'
+  + '      - name: the native builder BUILDS THE PRODUCT\n        id: build\n        run: node --test test/e2e/clode-native.test.cjs\n'
   + '      - name: full-binary oracle\n        id: oracle\n        if: ${{ !cancelled() }}\n        run: node --test test/oracle-binaries.test.cjs\n'
   + "      - name: SHIPPED ARTIFACT BROKEN\n        if: ${{ failure() && (steps.build.outcome == 'failure' || steps.oracle.outcome == 'failure') }}\n        run: echo broken\n"
   + "      - name: could not verify\n        if: ${{ failure() && !(steps.build.outcome == 'failure' || steps.oracle.outcome == 'failure') }}\n        run: echo unverified\n";

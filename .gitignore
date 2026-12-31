@@ -35,5 +35,5 @@ bench/results/
 # windows — libexec/clode-build.cjs's resolveBuildOut names it). 27MB of build output that
 # `git add -A` would otherwise take, in a repo whose `git gc` already dies on stray files
 # (see [[git-gc-fails-appledouble]]). The name is anchored to the root so the tracked
-# test/clode-native.test.cjs is untouched.
+# test/e2e/clode-native.test.cjs is untouched.
 /clode-native*

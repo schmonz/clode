@@ -14,7 +14,7 @@
 // cross-build. This reader has neither limitation.
 //
 // ONE COPY. This lived, character for character, in test/quaude-cross-blobulate.test.cjs and
-// test/clode-native.test.cjs before it lived here.
+// test/e2e/clode-native.test.cjs before it lived here.
 const assert = require('node:assert');
 const fs = require('node:fs');
 

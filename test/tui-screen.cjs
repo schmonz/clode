@@ -236,7 +236,7 @@ function parseArgs(argv) {
 
 // Row y of the VISIBLE screen. getLine() indexes the whole buffer, scrollback first, so the screen starts at baseY: 0 in
 // the alternate screen and until a main-screen session outgrows the terminal, and wrong to leave out after that (every
-// reader here did, and a finished turn read as stalled: test/tui-screen-script.test.cjs, "judged by its visible
+// reader here did, and a finished turn read as stalled: test/e2e/tui-screen-script.test.cjs, "judged by its visible
 // screen"). The one place this driver calls getLine().
 function visibleLine(term, y) {
   const buf = term.buffer.active;

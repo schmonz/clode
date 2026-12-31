@@ -85,7 +85,7 @@ module source line 288) to locate the failing call in `cli.cjs`.
 
 Tests: `test/shim/node-shim-tui-boot-walls.test.cjs` (4 rows, node-vs-tjs where the
 value is platform-shared). Full shim suite green (95 pass / 4 skip / 0 fail).
-`test/e2e-tui-tjs.test.cjs` is the opt-in M1 boot assertion scaffold
+`test/e2e/e2e-tui-tjs.test.cjs` is the opt-in M1 boot assertion scaffold
 (`CLODE_TJS` + `CLODE_LIVE_RENDER`), currently red on the frontier below.
 
 ## Walls fixed, round 2 (committed `e00506f`, with characterization tests)
@@ -308,7 +308,7 @@ the fetch both ruled out as causes.
 
 ## Pointers
 - Fixes: `libexec/node-shim/modules/{constants,fs,tty}.cjs`; tests
-  `test/shim/node-shim-tui-boot-walls.test.cjs`, `test/e2e-tui-tjs.test.cjs`.
+  `test/shim/node-shim-tui-boot-walls.test.cjs`, `test/e2e/e2e-tui-tjs.test.cjs`.
 - Shim TTY layer (phase-3 tasks 1–3): `spike/quickjs/results/` history +
   `docs/superpowers/plans/2026-07-08-phase3-tui-under-tjs.md`.
 - Native fd-race (the fetch symptom): `spike/quickjs/results/phase2-m3b-subscription-auth.md`.

@@ -1,5 +1,5 @@
 // Single source of truth for the JS extract+inspect golden-sha pipeline.
-// Shared by test/regression.test.cjs (asserts against the committed manifest)
+// Shared by test/e2e/regression.test.cjs (asserts against the committed manifest)
 // and test/update-golden-shas.cjs (regenerates the manifest). Keeping the
 // compute here means the test and the regenerator cannot drift.
 //

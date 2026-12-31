@@ -9,7 +9,7 @@
 // nobody checks.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { liveRenderSkipReason } = require('./live-render-helper.cjs');
+const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 
 // Each case runs with CLODE_LIVE_RENDER controlled explicitly, so the result never
 // depends on what the operator happens to have exported.

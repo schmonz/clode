@@ -540,7 +540,7 @@ test('clode build naude --target macos-*: rcodesign fetch failure fails loud, na
 // The BLOBULATED-builder naude path (native clode under tjs, no checkout on disk:
 // materialize the carried assembler + bundle + postject + ext-deps, then spawn
 // build-naude UNDER the fetched pinned node with node ABSENT from PATH) is
-// proven end-to-end, for real, in test/clode-native.test.cjs "acceptance 4".
+// proven end-to-end, for real, in test/e2e/clode-native.test.cjs "acceptance 4".
 // It is NOT re-proven here as a unit test on purpose: the blobulated branch stages
 // the provider through the MATERIALIZED libexec, whose extractor cache key is
 // size+mtime of a freshly-written file — un-seedable from a unit test without

@@ -4,7 +4,7 @@
 // hook (Tasks 1-3, committed), while a benign command still runs.
 //
 // Mirrors test/quaude-build.test.cjs's build (host `clode build`) and
-// test/clode-native.test.cjs's acceptance-3 mock-driven Bash-tool harness
+// test/e2e/clode-native.test.cjs's acceptance-3 mock-driven Bash-tool harness
 // (startMockAnthropic + cannedToolUseSSE/cannedSSE). Builds BOTH kinds via the
 // plain host `clode build` / `clode build naude` — the simplest path that
 // still produces a real, runnable target (the blobulated-under-native-builder path

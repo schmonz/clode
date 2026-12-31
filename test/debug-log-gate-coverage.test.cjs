@@ -41,12 +41,12 @@ const NOT_HARNESS = new Set(['test/debug-log-gate.cjs', 'test/debug-log-gate-cov
 // { file: why its quaude run has no debug log to read }. Each is a decision; keep it to runs that are not a Claude
 // Code session (a version string, a build, ripgrep) or that cannot write one.
 const EXEMPT = Object.freeze({
-  'test/built-binary.test.cjs': 'checks builtQuaude() returns a real executable; it runs no session',
+  'test/e2e/built-binary.test.cjs': 'checks builtQuaude() returns a real executable; it runs no session',
   'test/oracle-models.test.cjs': 'drives the quaude-model runners against a FAKE spawn (argv and env shape); no quaude runs',
-  'test/live-frame-gate.test.cjs': 'unit tests of the gate\'s version check against fake binaries; no session runs',
+  'test/e2e/live-frame-gate.test.cjs': 'unit tests of the gate\'s version check against fake binaries; no session runs',
   'test/runtimes/tjs/tjs-tls-trust.test.cjs': 'runs the built quaude with --version only (its boot-time CA-bundle guard, read through '
     + 'a CLODE_PROBE script): no session, so no debug log',
-  'test/credential-store-attempted.test.cjs': 'a probe of the credential-store call the bundle makes BEFORE any request, '
+  'test/e2e/credential-store-attempted.test.cjs': 'a probe of the credential-store call the bundle makes BEFORE any request, '
     + 'pointed at an unroutable API (127.0.0.1:1) on purpose: its log is connection refusals by design, and the probe '
     + 'runs inside a guard (defineGuard) whose verdict is the security(1) call, not the turn',
   'test/keychain-capability.test.cjs': 'drives upstream\'s credential STORE from an entry module of its own added to '
@@ -55,7 +55,7 @@ const EXEMPT = Object.freeze({
   'scripts/probe-run.mjs': 'a profiler: it runs scripts/apicheck.mjs\'s corpus through a TAPPED runner to count shim '
     + 'hits, and apicheck does not judge logs under injected runners; apicheck run as itself reads them (its Axis 4)',
   'test/doctor-cli-parity.test.cjs': '`doctor` and `--version` only (the CLI surface, compared to native as text): no turn',
-  'test/e2e-ctrlz-tui.test.cjs': 'job control (SIGTSTP/SIGCONT) of a booted TUI, live-render gated (CLODE_LIVE_RENDER); '
+  'test/e2e/e2e-ctrlz-tui.test.cjs': 'job control (SIGTSTP/SIGCONT) of a booted TUI, live-render gated (CLODE_LIVE_RENDER); '
     + 'its process is stopped and killed by design, so a log would end mid-write. The interactive session the gate '
     + 'reads is test/fidelity/debug-log-interactive.test.cjs\'s (boot, a turn, /tui, /quit)',
   'test/fidelity/update-notify.pty.test.cjs': 'the update NOTICE on boot against a fake manifest server, live-render '

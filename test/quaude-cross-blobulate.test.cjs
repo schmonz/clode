@@ -21,7 +21,7 @@ const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 function stageMainBundle() {
   // Newest build/*/clode-main.bundle.cjs — generic scan (typically finds the
   // single unkeyed build/bundle/ copy; see scripts/platform-tag.cjs's file
-  // header), same fallback as test/clode-native.test.cjs.
+  // header), same fallback as test/e2e/clode-native.test.cjs.
   const buildDir = path.join(REPO, 'build');
   let tags = [];
   try { tags = fs.readdirSync(buildDir); } catch { return null; }

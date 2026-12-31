@@ -188,7 +188,7 @@ NetBSD's):
   /quaude/clode-main.bundle.cjs, ARGS]`, and that entry is an archive member with no realpath, so its path became
   clode's first argument: `stage0.mjs bootstrap` failed its own smoke with "clode: unknown command
   '/quaude/clode-main.bundle.cjs'" (NetBSD amd64, tree 0f2ad8cd). Measured on NetBSD amd64 and on linux-x64, where
-  `test/clode-native.test.cjs` (with an engine built from this tree in `baude-dev`) went 0/4 before and 4/4 after
+  `test/e2e/clode-native.test.cjs` (with an engine built from this tree in `baude-dev`) went 0/4 before and 4/4 after
   (the whole file: 5 pass, 3 skipped for no provider; `report-t2d7-linux-x64.txt`). General by its code path (no
   platform branch), so every blobulated clode built from f97265ce (clode as the `claude` launcher) on has it; f97265ce
   is on no remote-tracking branch and is not in the latest tag v0.20261125.1 (`git tag --contains` lists nothing),

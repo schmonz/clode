@@ -410,7 +410,7 @@ jobs:
   # launcher involved — a blobulated quaude carries its own engine and deps as
   # members) inside a real ConPTY (node-pty) with an xterm emulator on the far
   # end, and assert the welcome box painted. Runs the SAME
-  # test/e2e-tui-tjs.test.cjs as POSIX, forcing CLODE_LIVE_RENDER=1 here — a
+  # test/e2e/e2e-tui-tjs.test.cjs as POSIX, forcing CLODE_LIVE_RENDER=1 here — a
   # no-op now that the test's own gate (test/live-render-helper.cjs) already
   # defaults to "run" off darwin. There is no Keychain GUI modal on Windows to
   # hang on. CORRECTED: this comment used to claim that was also "the reason
@@ -485,7 +485,7 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/tui.jsonl" \
-              test/e2e-tui-tjs.test.cjs
+              test/e2e/e2e-tui-tjs.test.cjs
       - name: Characterize the node-shim TTY input path under ConPTY (D2)
         if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
         run: |
@@ -861,7 +861,7 @@ jobs:
           # node-pty harness dep this bare-engine runner has neither of:
           #   node-shim-tty        no controlling terminal on a headless runner
           # (Ctrl-Z is no longer a node-shim test: node-shim-ctrlz-pty was replaced by
-          #  test/e2e-ctrlz-tui.test.cjs — a real quaude TUI survives-Ctrl-Z regression
+          #  test/e2e/e2e-ctrlz-tui.test.cjs — a real quaude TUI survives-Ctrl-Z regression
           #  guard, opt-in via CLODE_LIVE_RENDER; the SIGTSTP/SIGCONT wiring stays in
           #  node-shim-signals. The new node-shim-api-surface-gate IS picked up here —
           #  it hard-gates upstream Bun.*/require drift against the latest provider.)
@@ -1058,7 +1058,7 @@ jobs:
     # must not silently skip this too).
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
-    # 45 is NOT above test/clode-native.test.cjs's own limits (its 80-minute watchdog OVERRIDES entry sums two
+    # 45 is NOT above test/e2e/clode-native.test.cjs's own limits (its 80-minute watchdog OVERRIDES entry sums two
     # 30-minute wall ceilings sized for a starved dev box). CI relies on the measured builds instead: this whole job
     # took 285-472 s over the 10 green ci.yml runs before 2026-11-19 (gh api run jobs), so 45 is about 6x its
     # longest. Here the job timeout, not the watchdog, is the backstop that fires first, and it names the job.
@@ -1129,7 +1129,7 @@ jobs:
         env:
           CLODE_TJS: ${{ runner.temp }}/tjs/tjs
           # acceptance 4 (naude) fetches the pinned Node into this persistent,
-          # cached store instead of a per-run temp dir (test/clode-native.test.cjs
+          # cached store instead of a per-run temp dir (test/e2e/clode-native.test.cjs
           # honors CLODE_NODES); acceptances 1-3 (quaude) ignore it.
           CLODE_NODES: ${{ runner.temp }}/clode-nodes
         run: |
@@ -1148,7 +1148,7 @@ jobs:
           # with a confusing message about skips instead of the real reason.
           if PATH=/usr/bin:/bin command -v node; then
             echo "ERROR: this runner has node on /usr/bin:/bin, so the node-free proof cannot run." >&2
-            echo "       Give test/clode-native.test.cjs a synthetic minimal PATH, or run this step" >&2
+            echo "       Give test/e2e/clode-native.test.cjs a synthetic minimal PATH, or run this step" >&2
             echo "       on an image without a system node — do NOT just drop the assertion." >&2
             exit 1
           fi
@@ -1165,7 +1165,7 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-timeout=1200000 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/native-builder.jsonl" \
-              test/clode-native.test.cjs 2>&1 | tee native.out
+              test/e2e/clode-native.test.cjs 2>&1 | tee native.out
           # Skips are judged BY NAME, not counted: gates-ran-in-ci holds this job to every file it runs (test/ci-gates.cjs
           # FILES, a skip accepted only by its test name; ci-gate-placement refuses a file a job runs that FILES does not judge).
 
@@ -1484,8 +1484,8 @@ jobs:
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/pty-build.jsonl" \
               test/quaude-build.test.cjs \
-              test/e2e-tui-tjs.test.cjs \
-              test/e2e-ctrlz-tui.test.cjs \
+              test/e2e/e2e-tui-tjs.test.cjs \
+              test/e2e/e2e-ctrlz-tui.test.cjs \
               test/fidelity/interactive-render-diff.test.cjs \
               test/fidelity/interactive-frame-diff.test.cjs \
               test/fidelity/interactive-resize-diff.test.cjs
@@ -1941,7 +1941,7 @@ jobs:
           # child-process/core/bunshim (which the linux oracle excludes for portability)
           # AND the new node-shim-api-surface-gate (hard-gates upstream Bun.*/require
           # drift against the latest provider this job installs). (Ctrl-Z moved to the
-          # opt-in test/e2e-ctrlz-tui.test.cjs; the wiring stays in node-shim-signals.)
+          # opt-in test/e2e/e2e-ctrlz-tui.test.cjs; the wiring stays in node-shim-signals.)
           EXCLUDE='node-shim-tty|node-shim-agentic'
           FILES=$(for f in test/shim/node-shim-*.test.cjs; do if [ -f "$f" ]; then echo "$f"; fi; done | grep -vE "$EXCLUDE")
           # The glob carries test/shim/node-shim-differential.test.cjs (observability Task 3): every call the carve
@@ -1953,17 +1953,17 @@ jobs:
           PROV="$(node scripts/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           export CLODE_PROVIDER_BIN="$PROV"
-          # test/credential-store-attempted.test.cjs (C1, final whole-branch review of
+          # test/e2e/credential-store-attempted.test.cjs (C1, final whole-branch review of
           # phase 5, 2026-09-05) is the phase's own P0 guard — "the artifact ATTEMPTS
           # the platform credential store" — and it had run in ZERO CI jobs: it skips
-          # unless process.platform === 'darwin' (test/credential-store-attempted.test.cjs
+          # unless process.platform === 'darwin' (test/e2e/credential-store-attempted.test.cjs
           # itself), and neither `test` (suite.yml, ubuntu+windows only) nor `ci.yml`
           # gave it a darwin runner with both a real `git` on PATH and this job's two
           # inputs (CLODE_TJS above, CLODE_PROVIDER_BIN just set). This job is the one
           # place in CI those three preconditions already hold — macos-latest, a real
           # git, a staged provider — so it needs nothing further, the same placement fix
           # Task 8 made for shim-surface/guard-subcommands-gate.
-          # (test/credential-store-attempted.test.cjs: in the derived darwin-only list below)
+          # (test/e2e/credential-store-attempted.test.cjs: in the derived darwin-only list below)
           # test/shim/zlib-axios-oracle.test.cjs: axios (test/node_modules, installed by the step
           # before this one) through node-shim's http client against a token-endpoint-shaped
           # server, judged against host node. It needs an engine and axios; this job has both.
@@ -1979,9 +1979,9 @@ jobs:
           # test/platform-only.test.cjs refuses a darwin gate written any other way). This is the one darwin job; before
           # 2026-12-07 eleven such rows ran in no job at all. credential-store-attempted is one of them.
           FILES="$FILES $(node test/platform-only.cjs darwin)"
-          # but for test/borrowed-login.test.cjs, which has a step of its own below: it needs a native that runs, and
+          # but for test/e2e/borrowed-login.test.cjs, which has a step of its own below: it needs a native that runs, and
           # CLODE_LIVE_RENDER, which nothing else in this job may have
-          FILES=$(printf '%s\n' $FILES | grep -vx 'test/borrowed-login.test.cjs')
+          FILES=$(printf '%s\n' $FILES | grep -vx 'test/e2e/borrowed-login.test.cjs')
           mkdir -p "$RUNNER_TEMP/cells"
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/node-shim-oracle-darwin.jsonl" \
@@ -2058,11 +2058,11 @@ jobs:
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/darwin-tools-local.jsonl" \
               test/fidelity/tools-local.test.cjs test/fidelity/agentic-grep-glob.test.cjs test/fidelity/webfetch.test.cjs \
               test/fidelity/debug-log-interactive.test.cjs test/runtimes/tjs/tjs-tls-trust.test.cjs
-      # THE LIVE TURN'S RULES (test/borrowed-login.test.cjs): who is to blame when a turn has no login, on real turns of the
+      # THE LIVE TURN'S RULES (test/e2e/borrowed-login.test.cjs): who is to blame when a turn has no login, on real turns of the
       # native installed above and a built quaude. CLODE_LIVE_RENDER IS SET FOR THIS ONE FILE, never for the job: it lets a
       # real client start on a Mac, where other tests' clients would ask the Keychain. This file's cannot: the `security` they
       # find is a stand-in over a fake one, in a home of their own, against a mock API. No skip is accepted (test/ci-gates.cjs FILES).
-      - name: The live turn's rules — a lent login, on fakes (test/borrowed-login.test.cjs)
+      - name: The live turn's rules — a lent login, on fakes (test/e2e/borrowed-login.test.cjs)
         if: ${{ !cancelled() }}
         env:
           CLODE_TJS: ${{ runner.temp }}/tjs/tjs
@@ -2075,7 +2075,7 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/darwin-borrowed-login.jsonl" \
-              test/borrowed-login.test.cjs
+              test/e2e/borrowed-login.test.cjs
       # THE CELLS this job drives (test/build-gates/tool-coverage-gates.test.cjs, CELL_JOBS): every test that runs a
       # claimed driver's control PASSED above, on this engine, as test/cell-reporter.mjs recorded it. A skip, a failure or
       # a test that never ran means the tool x mode cell ran nowhere, and this step names it (observability plan Task 1).

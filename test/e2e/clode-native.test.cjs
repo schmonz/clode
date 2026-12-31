@@ -23,21 +23,21 @@
 // see scripts/platform-tag.cjs's file header for why the toolchain and the
 // bundle live at different keys/locations).
 const { test, before, after } = require('node:test');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { runCpuBounded } = require('./cpu-bound-run.cjs');
-const { throwawayHome } = require('./throwaway-home.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
+const { runCpuBounded } = require('../cpu-bound-run.cjs');
+const { throwawayHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { exeName, naudeNotHere } = require('./built-binary.cjs');
+const { exeName, naudeNotHere } = require('../built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
-const { esbuildLoads } = require('../scripts/lib/esbuild-loads.cjs');
-const { tjsPath, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
-const { toolResultText, assertFailsOnMissingOutput } = require('../scripts/lib/tool-result.cjs');
-const { toolchainDir } = require('../scripts/platform-tag.cjs');
-const { stateRoot } = require('./state-root-helper.cjs');
+const { esbuildLoads } = require('../../scripts/lib/esbuild-loads.cjs');
+const { tjsPath, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
+const { toolchainDir } = require('../../scripts/platform-tag.cjs');
+const { stateRoot } = require('../state-root-helper.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 const VERSION = fs.readFileSync(path.join(REPO, 'VERSION'), 'utf8').replace(/\n+$/, '');
@@ -70,7 +70,7 @@ function stageMainBundle(dir, toolchain = toolchainDir(REPO), buildDir = path.jo
       bundle: true, platform: 'node', format: 'cjs', target: 'node24',
       outfile: path.join(dir, 'naude-entry.bundle.cjs'),
     });
-    require('../libexec/clode-blobulate.cjs').stagePostject(
+    require('../../libexec/clode-blobulate.cjs').stagePostject(
       path.join(modules, 'postject'), path.join(dir, 'postject'));
     return out;
   }
@@ -230,11 +230,11 @@ test('clode bootstrap blobulates a native builder and its internal smokes pass',
   assert.ok(fs.statSync(NATIVE).size > 6 * 1024 * 1024, 'blobulated builder implausibly small');
   // "would a spawn run it", the repo's one predicate: the execute bit on POSIX; on Windows, where node reports no
   // execute bit (mode 666), a regular file (ci 48015686641)
-  assert.ok(require('../libexec/path-lookup.cjs').isExecutableFile(NATIVE), 'blobulated builder not executable');
+  assert.ok(require('../../libexec/path-lookup.cjs').isExecutableFile(NATIVE), 'blobulated builder not executable');
 });
 
 // Host-node parse of the blobulated-file trailer — see test/quaude-archive.cjs.
-const { readTrailerIndex } = require('./quaude-archive.cjs');
+const { readTrailerIndex } = require('../quaude-archive.cjs');
 
 test('the blobulated builder embeds the PRISTINE tjs template as a trailer member (Decision 2)', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
@@ -267,7 +267,7 @@ test('acceptance 1: --version/--help answer with node ABSENT from PATH', async (
   // table rather than pinning two strings it now owns. What matters here is not the
   // wording but that the BLOBULATED builder — running under tjs with node absent —
   // renders the identical surface the source tree does.
-  const { renderHelp, surfaceFor } = require('../libexec/cli-surface.cjs');
+  const { renderHelp, surfaceFor } = require('../../libexec/cli-surface.cjs');
   assert.strictEqual(h.stdout, renderHelp(VERSION, surfaceFor('shipped')),
     'the native builder must render the same surface as the source tree');
   // TASK 6: `--self` is gone from the surface entirely — what it did is `clode
@@ -336,7 +336,7 @@ test('acceptance 2: the native builder BUILDS THE PRODUCT (quaude blobulate + PO
   // window (hostLateness): it does nothing, so how late it ran is the host's share, and a phase is frozen only by the
   // second it stalled beyond that. The builder's CPU could not be the control: the freeze this guards was a spawnSync,
   // the builder blocked and idle while its child worked.
-  const runs = require('../libexec/build-trace.cjs').readRuns(require('../libexec/clode-paths.cjs').traceLog({ HOME: DIR }));
+  const runs = require('../../libexec/build-trace.cjs').readRuns(require('../../libexec/clode-paths.cjs').traceLog({ HOME: DIR }));
   const stalls = (runs[runs.length - 1] || {}).stalls || [];
   assert.ok(stalls.some((s) => s.phase === 'Extracting bundle'), `the trace must record the phases: ${JSON.stringify(stalls)}`);
   const frozen = stalls.filter((s) => s.maxStallMs - hostLateMs >= 1000);

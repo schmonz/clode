@@ -25,11 +25,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { sandbox } = require('./e2e.cjs');
-const { captureSession } = require('./e2e-pty.cjs');
-const { diff, describe: describeDiff, corrupt, rowText, cloneFrame } = require('./frame-diff.cjs');
+const { sandbox } = require('../e2e.cjs');
+const { captureSession } = require('../e2e-pty.cjs');
+const { diff, describe: describeDiff, corrupt, rowText, cloneFrame } = require('../frame-diff.cjs');
 // The one PTY-harness check every frame test skips on (test/live-frame-gate.cjs).
-const { ptyHarnessSkipReason } = require('./live-frame-gate.cjs');
+const { ptyHarnessSkipReason } = require('../live-frame-gate.cjs');
 
 // tui-screen.cjs loads node-pty/@xterm from the per-platform harness dir, which
 // resolves through $TMPDIR (scripts/build-scratch.cjs). The e2e sandbox env is
@@ -202,7 +202,7 @@ test('a frame that could not observe hyperlinks refuses to judge them', (t) => {
   assert.strictEqual(d.linksJudged, false);
   assert.strictEqual(d.counts.link, 0, 'a blind frame must report zero links, not a false match');
   assert.match(describeDiff(blind, changed, d), /hyperlinks NOT judged/);
-  const { assertFramesEqual } = require('./frame-diff.cjs');
+  const { assertFramesEqual } = require('../frame-diff.cjs');
   assert.throws(() => assertFramesEqual(blind, blind, 'blind'), /hyperlinks could not be observed/);
 });
 
@@ -337,7 +337,7 @@ test('the equivalence does not absorb a COLOURED space, a spacer, or another gly
 // arrived as two (E4 -> C3 A4) — invisible to every ASCII fixture, mojibake for the first
 // non-ASCII one. Pure: what node-pty puts on the wire for a string is its UTF-8 encoding.
 test('typed hex reaches the pty as exactly its bytes, UTF-8 or not', () => {
-  const { hexPayload } = require('./tui-screen.cjs');
+  const { hexPayload } = require('../tui-screen.cjs');
   const onWire = (p) => (Buffer.isBuffer(p) ? p : Buffer.from(p, 'utf8'));
   const wide = Buffer.from(String.fromCodePoint(0x4e2d, 0x6587, 0x20, 0x1f44d, 0x1f3fd, 0x20, 0xe9), 'utf8').toString('hex');
   for (const hex of ['0d', '2f646f63746f72', wide, 'e4', '9b316d', 'ff00']) {
@@ -351,7 +351,7 @@ test('typed hex reaches the pty as exactly its bytes, UTF-8 or not', () => {
 // step, so these prove the sequence comparison can fail in each way a sequence can differ:
 // a cell in one step, a step missing, a step that ran a different script, a step that never
 // settled.
-const { diffSessions, describeSessions, nonBlank, frameShows, syntheticSession } = require('./frame-diff.cjs');
+const { diffSessions, describeSessions, nonBlank, frameShows, syntheticSession } = require('../frame-diff.cjs');
 
 test('syntheticSession: n settled, labelled frames of a painted screen, independent copies', () => {
   const s = syntheticSession(4);
@@ -432,10 +432,10 @@ test('diffSessions: a frame that could not observe links makes the sequence refu
 
 // THE STATED RENDERER (test/stated-renderer.cjs): two screens are compared only in the one renderer both were told to
 // use. Which one a boot takes is otherwise a live server flag's race with the first paint, on each side separately.
-const { judgeSessions, scanScene, SCENE_REFERENCE_FINDING } = require('./frame-diff.cjs');
-const { RENDERER, rendererFinding } = require('./stated-renderer.cjs');
+const { judgeSessions, scanScene, SCENE_REFERENCE_FINDING } = require('../frame-diff.cjs');
+const { RENDERER, rendererFinding } = require('../stated-renderer.cjs');
 test('every two-screen scene is run in the stated renderer', () => {
-  const { sceneEnv } = require('./frame-oracle.cjs');
+  const { sceneEnv } = require('../frame-oracle.cjs');
   assert.strictEqual(sceneEnv('http://127.0.0.1:1', { env: { FORCE_HYPERLINK: '1' } }, {}).CLAUDE_CODE_NO_FLICKER, '1');
 });
 

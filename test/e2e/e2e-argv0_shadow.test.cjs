@@ -15,7 +15,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { sandbox, REPO, NODE } = require('./e2e.cjs');
+const { sandbox, REPO, NODE } = require('../e2e.cjs');
 
 const BUN_SHIM = path.join(REPO, 'libexec', 'bun-shim.cjs');
 const FIXTURE = path.join(REPO, 'test', 'fixtures', 'snapshot-execpath.sh');

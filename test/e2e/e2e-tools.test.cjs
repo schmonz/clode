@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { sandbox } = require('./e2e.cjs');
-const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('./oracle-models.cjs');
+const { sandbox } = require('../e2e.cjs');
+const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('../oracle-models.cjs');
 
 // Faithful 1:1 port of test_tools.bats. Online-gated: the bash test skips when
 // CLODE_OFFLINE is set. The e2e sandbox is constructed-clean with CLODE_OFFLINE=1,

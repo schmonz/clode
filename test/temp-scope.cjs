@@ -3,7 +3,7 @@
 //
 // WHY (2026-12-08). test/run.mjs points TMPDIR, TMP, TEMP and CLAUDE_CODE_TMPDIR at the per-run root, and a child that
 // inherits the environment inherits that. A test that hands a child a constructed env ({ PATH: '/usr/bin:/bin', HOME })
-// does not: test/clode-native.test.cjs runs the native builder that way, the builder runs the built quaude's PONG smoke
+// does not: test/e2e/clode-native.test.cjs runs the native builder that way, the builder runs the built quaude's PONG smoke
 // in the env it got, and Claude Code made /tmp/claude-1001 (ci 48034772902 with a fswatch-probe dir in it, 48081381926
 // empty), failing the linux suite row after every test passed. The CLASS is any constructed env that names no temp dir;
 // this fills it, at the one place every test process spawns from.

@@ -1,5 +1,5 @@
 'use strict';
-const { onlyOn } = require('./platform-only.cjs');
+const { onlyOn } = require('../platform-only.cjs');
 // THE AUTH GATE: assert the built artifact ATTEMPTS the platform credential store.
 //
 // WHY THIS EXISTS. A quaude built 2026-08-27 failed EVERY turn with a 401, because it
@@ -70,9 +70,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { runQuaudeModel, stageProviderCli, providerSkipReason } = require('./oracle-models.cjs');
-const { tjsPath } = require('./node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { runQuaudeModel, stageProviderCli, providerSkipReason } = require('../oracle-models.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
 
 // PURE. inputs = { security: string[], git: string[] } -- each entry is the raw argv
 // string logged for one shadowed invocation (see read() below for how these are

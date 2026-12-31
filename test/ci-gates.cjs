@@ -298,13 +298,13 @@ const FILES = {
   'test/fidelity/matrix/applicability.test.cjs': { jobs: ['fidelity-matrix'] },
   'test/fidelity/matrix/binary-requirements.test.cjs': { jobs: ['fidelity-matrix'] },
   // native-builder-oracle: the native builder's acceptances, `skipped 0` in the job.
-  'test/clode-native.test.cjs': { jobs: ['native-builder-oracle'] },
+  'test/e2e/clode-native.test.cjs': { jobs: ['native-builder-oracle'] },
   'test/oracle-binaries.test.cjs': { jobs: ['native-builder-oracle'] },
   'test/runtimes/node/naude-shim-boundary.test.cjs': { jobs: ['native-builder-oracle'] },
   // linux-x64-pty: every file its steps run, with the skips its steps accept by name.
   'test/quaude-build.test.cjs': { jobs: ['linux-x64-pty'] },
-  'test/e2e-tui-tjs.test.cjs': { jobs: ['linux-x64-pty', 'windows-amd64-tui'] },
-  'test/e2e-ctrlz-tui.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/e2e/e2e-tui-tjs.test.cjs': { jobs: ['linux-x64-pty', 'windows-amd64-tui'] },
+  'test/e2e/e2e-ctrlz-tui.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/interactive-render-diff.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/interactive-frame-diff.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/interactive-resize-diff.test.cjs': { jobs: ['linux-x64-pty'] },

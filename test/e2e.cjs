@@ -61,7 +61,7 @@ function sandbox(t) {
     // Windows' home is USERPROFILE (libuv's uv_os_homedir, which node's os.homedir and the engine's both read), and
     // without it libuv falls back to the account's REAL profile: every sandboxed spawn of the real bundle on the
     // Windows runner read the runner's own .claude.json, not the seeded one (update-notify's /status rows met the
-    // login picker; Windows CI for b17dada1). POSIX ignores it. test/e2e-sandbox-home.test.cjs.
+    // login picker; Windows CI for b17dada1). POSIX ignores it. test/e2e/e2e-sandbox-home.test.cjs.
     USERPROFILE: home,
     CLODE_STATE_ROOT: stateRoot,
     // Point CLODE_DEPS at the seeded (no .deps-sig) store so ensureDeps takes its

@@ -47,7 +47,7 @@ test('evidence tarball: an untracked extra, a missing file and every secret name
   for (const s of ['clode_gh_token', 'x/.env', '.env.local', 'credentials.json', 'h/.credentials.json', '.netrc', 'k/id_ed25519']) {
     assert.ok(SECRET.test(s), s);
   }
-  for (const s of ['test/credential-store-attempted.test.cjs', 'libexec/node-shim/modules/tls-cacert.pem', 'docs/env.md']) {
+  for (const s of ['test/e2e/credential-store-attempted.test.cjs', 'libexec/node-shim/modules/tls-cacert.pem', 'docs/env.md']) {
     assert.ok(!SECRET.test(s), s);
   }
 });

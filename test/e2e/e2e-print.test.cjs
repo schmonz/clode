@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { sandbox } = require('./e2e.cjs');
-const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('./oracle-models.cjs');
+const { sandbox } = require('../e2e.cjs');
+const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('../oracle-models.cjs');
 
 // test_print.bats: the `-p` (print/non-interactive) path must reach a REAL model and
 // come back with the model's reply. This is a live-network case — the bats test

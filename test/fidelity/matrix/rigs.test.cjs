@@ -424,7 +424,7 @@ test('the recorder takes a box that CI cannot drive, and says why not otherwise'
   assert.equal(p('--platform darwin-x64-10.9', 'darwin-x64-10.9').host, null, 'on the box itself: no ssh');
   assert.throws(() => p('--platform darwin-x64-10.9'), /this machine is darwin-arm64, not darwin-x64-10\.9: name the box with --host/);
   assert.throws(() => p('--platform linux-x64-glibc'), /not a box this records/);
-  assert.throws(() => p('--platform netbsd-arm64 test/built-binary.test.cjs'), /has no reference on netbsd-arm64/);
+  assert.throws(() => p('--platform netbsd-arm64 test/e2e/built-binary.test.cjs'), /has no reference on netbsd-arm64/);
   assert.throws(() => p('--platform netbsd-arm64 --real-token'), /reader's own Mac/);
   assert.throws(() => p('--platform darwin-arm64'), /CI records darwin-arm64; only its live turn/);
   assert.throws(() => p('--platform darwin-arm64 --real-token --host elsewhere'), /never over ssh/);

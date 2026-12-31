@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { REPO } = require('./e2e.cjs');
+const { REPO } = require('../e2e.cjs');
 
 // Pure file checks over man/clode.1 (an mdoc(7) source). The bats original ran
 // grep against the file; here we read it once and assert against the contents.
@@ -61,7 +61,7 @@ test('man page documents CLODE_NODE', () => {
 // and should stay that way. What it makes impossible is the specific drift that
 // actually happened.
 test('man documents exactly the verbs and subjects the surface table declares', () => {
-  const { surfaceFor } = require('../libexec/cli-surface.cjs');
+  const { surfaceFor } = require('../../libexec/cli-surface.cjs');
   const table = surfaceFor('checkout');
   for (const [verb, def] of Object.entries(table.verbs)) {
     assert.match(man, new RegExp(`^\\.Cm ${verb}$`, 'm'),
@@ -89,7 +89,7 @@ test('man documents exactly the verbs and subjects the surface table declares', 
 // './quaude-<bundle-id>'. Extracting man's OWN stated default from its `.Pa`
 // markup and comparing with strictEqual closes that hole from both sides.
 test('man\'s build --out default matches cli-surface.cjs\'s rendered default', () => {
-  const { surfaceFor } = require('../libexec/cli-surface.cjs');
+  const { surfaceFor } = require('../../libexec/cli-surface.cjs');
   const outDoc = surfaceFor('checkout').verbs.build.flags['--out'];
   const wantMatch = outDoc.match(/quaude defaults to (\S+?);/);
   assert.ok(wantMatch, `cli-surface.cjs's build --out doc no longer reads "quaude defaults to ...;" `
@@ -142,7 +142,7 @@ test('the docs describe a builder, not a runner', () => {
   // And it must promise only what exists. `update` was Phase 4 until baude core task 8 made it update mode A's
   // updater; the man page may document it exactly as long as the surface declares it.
   // Both ways round: documented exactly when declared (it is declared now, so this asserts the man page has it).
-  const declared = Object.prototype.hasOwnProperty.call(require('../libexec/cli-surface.cjs').SURFACE.verbs, 'update');
+  const declared = Object.prototype.hasOwnProperty.call(require('../../libexec/cli-surface.cjs').SURFACE.verbs, 'update');
   assert.strictEqual(/^\.Cm update$/m.test(docs['man/clode.1']), declared,
     declared ? 'the surface declares update but the man page does not document it' : 'man documents an update subcommand that does not exist');
   assert.ok(declared, 'update is on the surface (baude core task 8)');

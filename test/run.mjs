@@ -123,7 +123,7 @@ if (!KC_STUB_DIR || !(process.env.PATH || '').split(path.delimiter).includes(KC_
 // build-trace.jsonl, which resolves off HOME/XDG when nothing overrides it. Set
 // centrally, ONCE, for the same reason the `security` stub above moved from a
 // per-file convention to one place here: it started as nine individual tests each
-// remembering to pass CLODE_STATE_ROOT, one of them (test/clode-native.test.cjs)
+// remembering to pass CLODE_STATE_ROOT, one of them (test/e2e/clode-native.test.cjs)
 // did not, and it silently appended real build timings into the OPERATOR'S OWN
 // ~/.local/share/clode/build-trace.jsonl on every suite run — proven live, 84 -> 85
 // lines, before this fix existed. Product code (clodeBuild) must not know it is

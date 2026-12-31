@@ -77,7 +77,7 @@ function bootstrapInGuest(dir, repo, PATH, out) {
 
 // A NEW USER'S ENVIRONMENT: an empty HOME, a terminal, nothing of clode's and nothing of Claude Code's. The updater
 // knob is NOT set (the defaults are what is under test); the PTY driver asks for a written reason instead.
-// test/first-run-report.test.cjs holds it to that: a variable added here is an input handed in, the exact thing this
+// test/e2e/first-run-report.test.cjs holds it to that: a variable added here is an input handed in, the exact thing this
 // harness exists not to do.
 export function userEnv({ PATH, home, tmp }) {
   return { PATH, HOME: home, LANG: 'C.UTF-8', TERM: 'xterm-256color', TMPDIR: tmp,

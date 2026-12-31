@@ -848,7 +848,7 @@ Unmeasured. Repeated full-suite runs with distinct log files, and `CLODE_CCACHE_
 
 On netbsd11-arm64, 200 of 240 suite skips were "no tjs binary". tjs builds on every target, so skipping on its absence is
 the same silent-coverage-loss anti-pattern the node-pty harness had (now built and required). The tests still carry
-`skipUnlessTjs`-style skips (test/clode-native.test.cjs:110 and others). Wanted: a build-or-require step in `test/run.mjs`
+`skipUnlessTjs`-style skips (test/e2e/clode-native.test.cjs:110 and others). Wanted: a build-or-require step in `test/run.mjs`
 (mirroring the node-pty path) and a loud requirement in place of the silent skip, turning the skips into runs.
 
 Unmeasured. The skip count on a current NetBSD suite run was not re-taken; a run on the NetBSD VM would.
@@ -1075,7 +1075,7 @@ Unmeasured. The 2026-09-04 mutation table (two leaf members blind) was not re-ru
 
 The [live comparison](test/fidelity/interactive-live-turn.test.cjs) requires macOS, a lendable login and a completed pinned native answer before building quaude. A quota menu on either turn leaves the comparison inconclusive. An empty live recording exits unsuccessfully and preserves prior evidence as historical. A measured failure replaces the prior result. Hosts without native still need an independent rendering check.
 
-Measured: test/borrowed-login.test.cjs with synthetic credentials and loopback PTYs and test/fidelity/matrix/rigs.test.cjs with temporary records on darwin-arm64 (2026-12-27).
+Measured: test/e2e/borrowed-login.test.cjs with synthetic credentials and loopback PTYs and test/fidelity/matrix/rigs.test.cjs with temporary records on darwin-arm64 (2026-12-27).
 
 Unmeasured. Real login, quota and fresh live comparison remain pending.
 
@@ -1113,9 +1113,9 @@ Measured: `function sweepProductionGates()` takes no arguments at test/guards-po
 
 Five scanners (fuse-word regex, no-fuse gate matching its own header, classifier reading comments, POSIX literal vs `path.relative()` on Windows, `help.includes(name)` matching `CLODE_TJS` inside `CLODE_TJS_PIN`) each compared a string against a corpus containing strings shaped like it, and each was green for the wrong reason. Rules that would have caught all five: compare identities not text; exclude the instrument from its own corpus or strip comments; normalise paths to POSIX at the boundary; prove the match fails on a near-miss.
 
-Still open: `test/e2e-man.test.cjs` has bare unanchored matches (lines 38, 42, 46, 50: `CLODE_CLAUDE_BIN`, `CLODE_CACHE`, `CLODE_LIBEXEC`, `CLODE_NODE`; `CLODE_NODE` is a prefix of other names). No live hole today, but a future superstring name would supply one. Fix the shape, not the lines.
+Still open: `test/e2e/e2e-man.test.cjs` has bare unanchored matches (lines 38, 42, 46, 50: `CLODE_CLAUDE_BIN`, `CLODE_CACHE`, `CLODE_LIBEXEC`, `CLODE_NODE`; `CLODE_NODE` is a prefix of other names). No live hole today, but a future superstring name would supply one. Fix the shape, not the lines.
 
-Measured: `grep -n "assert.match(man, /CLODE_" test/e2e-man.test.cjs` shows four bare matches at lines 38-50 (2026-12-13).
+Measured: `grep -n "assert.match(man, /CLODE_" test/e2e/e2e-man.test.cjs` shows four bare matches at lines 38-50 (2026-12-13).
 
 #### Phase 4b follow-ups (2026-09-17)
 
@@ -1186,7 +1186,7 @@ Unmeasured. None of the above was re-driven on 2026-12-13; each is read from the
 
 Only the win32 carve references `Bun.secrets` (credman backend), used only when `CLAUDE_CODE_FORCE_WINDOWS_CREDMAN=1` or the growthbook flag `tengu_windows_credman` is true; otherwise credentials are the plaintext file, as native `claude.exe` does by default. Absent is inert (upstream's probe turns the backend off), reasoning recorded in `libexec/inspect-claude-bundle.cjs` (KNOWN_BUN / ACCEPTED_MISSING_BUN). The one real divergence with the flag on: native's first credman write deletes the plaintext file, so a user who logged in with native reads 'Not logged in' under quaude. Do NOT stub it: a stub whose `get` resolves switches credman on while storing nothing.
 
-To close: advapi32 `CredReadW/CredWriteW/CredDeleteW` (`CRED_TYPE_GENERIC`) as a tjs C primitive patch (ffi is off on the tjs legs; precedent `engine/patches/txiki-sync-spawn.patch`), Windows-only; target naming and blob encoding must match Bun's, proven by a both-ways round trip against native `claude.exe` with FORCE=1 on a Windows runner; a Windows twin of `test/credential-store-attempted.test.cjs` as the acceptance. Class fix: have the ubuntu suite also carve and inspect the win32 and darwin providers so platform-only surface shows on every leg.
+To close: advapi32 `CredReadW/CredWriteW/CredDeleteW` (`CRED_TYPE_GENERIC`) as a tjs C primitive patch (ffi is off on the tjs legs; precedent `engine/patches/txiki-sync-spawn.patch`), Windows-only; target naming and blob encoding must match Bun's, proven by a both-ways round trip against native `claude.exe` with FORCE=1 on a Windows runner; a Windows twin of `test/e2e/credential-store-attempted.test.cjs` as the acceptance. Class fix: have the ubuntu suite also carve and inspect the win32 and darwin providers so platform-only surface shows on every leg.
 
 Unmeasured. The win32-carve counts (22 `Bun.secrets` + 2 `Bun?.secrets` in 2.1.251 and 2.1.278) and credman behaviour need a win32 carve and a Windows box.
 
@@ -1308,7 +1308,7 @@ Measured: HTTP range reads of the fat header and the arm64 slice's load commands
 
 #### Make it structurally hard to ship a release without working authentication (user, 2026-08-28)
 
-A quaude shipped that 401'd every turn on macOS because it never read the platform credential store; --version, --help, the mock PONG smoke and 38 legs were all green (the mock replaces the credential path, so it cannot see this). Done: `test/credential-store-attempted.test.cjs` asserts, with a positive control, that the client invokes `security find-generic-password` (darwin only; per-platform generalisation not done). Open: Gate 1. Shipping must be impossible without a recorded authenticated turn (real login, interactive-TUI turn with real tokens) against the exact artifact being tagged; the release job should refuse to publish absent that evidence, as it already refuses on a stale engine. It cannot run on emulated legs (no credentials may ever sit on a runner), so it gates the release on darwin-arm64, tied to the "Release acceptance" entry. Also: upstream's credential read swallows every failure, so our own smoke must not treat a silent fallback as success.
+A quaude shipped that 401'd every turn on macOS because it never read the platform credential store; --version, --help, the mock PONG smoke and 38 legs were all green (the mock replaces the credential path, so it cannot see this). Done: `test/e2e/credential-store-attempted.test.cjs` asserts, with a positive control, that the client invokes `security find-generic-password` (darwin only; per-platform generalisation not done). Open: Gate 1. Shipping must be impossible without a recorded authenticated turn (real login, interactive-TUI turn with real tokens) against the exact artifact being tagged; the release job should refuse to publish absent that evidence, as it already refuses on a stale engine. It cannot run on emulated legs (no credentials may ever sit on a runner), so it gates the release on darwin-arm64, tied to the "Release acceptance" entry. Also: upstream's credential read swallows every failure, so our own smoke must not treat a silent fallback as success.
 
 Unmeasured. Whether release.yml can verify an evidence record; needs a design for where the record lives and who signs it.
 
@@ -1323,7 +1323,7 @@ Measured: `cat VERSION; grep version package.json package-lock.json`: the versio
 Decision (user, 2026-09-04): login-gated tests are not CI tests; a human runs them locally on a logged-in machine before tagging. CI proves the build, a human proves the product. Run:
 
     CLODE_LIVE_RENDER=1 CLODE_LIVE_ONLINE=1 node --test test/fidelity/interactive-live-turn.test.cjs
-    CLODE_LIVE_ONLINE=1 node --test test/e2e-print.test.cjs test/e2e-tools.test.cjs test/e2e-assets.test.cjs
+    CLODE_LIVE_ONLINE=1 node --test test/e2e/e2e-print.test.cjs test/e2e/e2e-tools.test.cjs test/e2e/e2e-assets.test.cjs
     CLODE_NAUDE_SMOKE=1 node --test test/runtimes/node/naude-smoke.test.cjs
 
 Check the live TUI, print and tool turns, then the separate naude SEA build and boot. Check skips before accepting a result.

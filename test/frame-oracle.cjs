@@ -6,7 +6,7 @@
 // This is the instrument for `Bun.ant.CellSegmenter`: the only ground truth for
 // a screen model is the screen native Claude Code actually paints, so the
 // reference is the native binary and the subject is a built quaude. What it can
-// and cannot distinguish is PROVEN in test/frame-diff.test.cjs — read that
+// and cannot distinguish is PROVEN in test/e2e/frame-diff.test.cjs — read that
 // before trusting an answer from here.
 //
 // It is a CLI and deliberately NOT a test: it spawns real Claude Code builds,

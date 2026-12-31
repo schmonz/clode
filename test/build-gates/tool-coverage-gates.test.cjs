@@ -1087,7 +1087,7 @@ const CELL_JOBS = [
   { job: 'node-shim-oracle', engine: 'linux-x64-musl', files: ['test/shim/node-shim-agentic.test.cjs'] },
   { job: 'node-shim-oracle-darwin', engine: 'darwin-arm64', files: ['test/shim/node-shim-agentic.test.cjs',
     'test/fidelity/tools-local.test.cjs', 'test/fidelity/agentic-grep-glob.test.cjs', 'test/fidelity/webfetch.test.cjs'] },
-  { job: 'native-builder-oracle', engine: 'linux-x64-musl', files: ['test/clode-native.test.cjs'] },
+  { job: 'native-builder-oracle', engine: 'linux-x64-musl', files: ['test/e2e/clode-native.test.cjs'] },
   { job: 'linux-x64-pty', engine: 'linux-x64-musl', files: ['test/quaude-build.test.cjs',
     'test/fidelity/agentic-grep-glob.test.cjs', 'test/fidelity/agentic-sandbox-fail-closed.test.cjs',
     'test/fidelity/tools-local.test.cjs', 'test/fidelity/webfetch.test.cjs'] },
