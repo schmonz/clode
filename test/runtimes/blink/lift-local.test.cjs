@@ -169,6 +169,7 @@ test('dedicated TLB builds verify the early batch and publish a complete paralle
     fs.writeFileSync(map, text);
     const prefix = sha(sha('image') + sha(text) + sha(manifest) + opts.target);
     let fail = true;
+    let report = '';
     const calls = [];
     function run(tool, args) {
       assert.deepEqual(args.slice(0, 3), [v.path, map, opts.target]);
@@ -189,15 +190,30 @@ test('dedicated TLB builds verify the early batch and publish a complete paralle
         calls.push('full');
         assert.deepEqual(args.slice(4), ['--cache', cache, '--memory', 'tlb', '--jobs', '2']);
         fs.writeFileSync(file, 'full');
+        return { status: 0, stderr: report };
       }
       return { status: 0 };
     }
     const build = () => prepareBatches(v, opts, (flags, _, early) => local(flags, run, early));
+    const line = id => 'target=' + opts.target + ' guest=' + sha('image') + ' translator=' + id + ' workers=2\n';
+    for (report of ['', line(sha('stale')), line(sha(manifest)) + line(sha('stale'))]) {
+      assert.throws(build, /translator identity/);
+      assert.equal(choose([v], opts).partial, true);
+      assert.equal(fs.existsSync(path.join(tmp, prefix)), false);
+    }
+    const out = path.join(tmp, 'export.so');
+    report = line(sha('stale'));
+    assert.throws(() => local({ '--guest': v.path, '--build': tmp, '--map': map,
+      '--work': tmp, '--for': opts.target, '--out': out }, run), /translator identity/);
+    assert.equal(fs.existsSync(out), false);
+    assert.equal(fs.readdirSync(tmp).some(f => f.startsWith('.lift-')), false);
+    assert.deepEqual(calls.splice(0), ['early', '--verify-prefix', 'full', 'full', 'full', 'full']);
+    report = line(sha(manifest));
     assert.throws(build, /verification failed/);
     assert.equal(choose([v], opts).partial, true);
     fail = false;
     build();
-    assert.deepEqual(calls, ['early', '--verify-prefix', 'full', '--verify', 'full', '--verify']);
+    assert.deepEqual(calls, ['full', '--verify', 'full', '--verify']);
     assert.equal(fs.readFileSync(choose([v], opts).env.BLINK_LIFT, 'utf8'), 'full');
     fs.writeFileSync(path.join(tmp, 'translator.manifest'), 'lift-tool 2\n');
     assert.equal(choose([v], opts), null);

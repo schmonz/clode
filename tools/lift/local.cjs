@@ -46,12 +46,16 @@ function local(flags, run = spawnSync, early = false, report) {
   const [guest, map, build, work, out] = ['guest', 'map', 'build', 'work', 'out']
     .map(k => path.resolve(flags['--' + k]));
   if (fs.lstatSync(out, { throwIfNoEntry: false })) throw new Error('output exists');
-  const { prefix, target, tlb } = identity(name, guestHash(guest), map, build);
+  const { prefix, target, tlb, expected } = identity(name, guestHash(guest), map, build);
   privateDir(work);
   const objects = privateDir(path.join(work, 'objects'));
-  function invoke(action, args) {
-    const r = run(path.join(build, 'lift-tool'), [guest, map, target, ...args], { stdio: 'inherit' });
+  function invoke(action, args, capture = false) {
+    const options = capture ? { stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }
+      : { stdio: 'inherit' };
+    const r = run(path.join(build, 'lift-tool'), [guest, map, target, ...args], options);
+    if (capture && r.stderr) process.stderr.write(r.stderr);
     if (r.error || r.signal || r.status !== 0) throw new Error(action + ' failed');
+    return r.stderr || '';
   }
   // Only the initial 64-function snapshot needs the serial batch writer.
   // The full TLB build resumes from its object cache and links once.
@@ -70,22 +74,30 @@ function local(flags, run = spawnSync, early = false, report) {
   const tmp = path.join(path.dirname(out), '.lift-' + randomUUID());
   const parallel = tlb && !early;
   let verify;
-  if (parallel) {
-    invoke('translation', [tmp, '--cache', objects, '--memory', 'tlb', '--jobs', '2']);
-    verify = [tmp, '--verify', '--memory', 'tlb'];
-  } else {
+  if (!parallel) {
     const { library, count } = snapshot();
     fs.copyFileSync(library, tmp, fs.constants.COPYFILE_EXCL);
     verify = early ? [tmp, '--verify-prefix', count] : [tmp, '--verify'];
   }
   try {
+    if (parallel) {
+      // Unlike a snapshot name, a direct output path carries no build ID.
+      // A stale binary would also verify its own stale output successfully.
+      const log = invoke('translation', [tmp, '--cache', objects, '--memory', 'tlb', '--jobs', '2'], true);
+      const [guestId, , buildId] = expected.split(':');
+      const reports = log.split('\n').filter(line => line.startsWith('target='));
+      if (reports.length !== 1 || !reports[0].startsWith(
+        'target=' + target + ' guest=' + guestId + ' translator=' + buildId + ' workers='))
+        throw new Error('unexpected translator identity');
+      verify = [tmp, '--verify', '--memory', 'tlb'];
+    }
     fs.chmodSync(tmp, 0o600);
     invoke('verification', verify);
     const digest = report && !early && transferDigest(prefix, tmp);
     fs.linkSync(tmp, out);
     if (digest) report(digest);
   } finally {
-    fs.unlinkSync(tmp);
+    fs.rmSync(tmp, { force: true });
   }
   return out;
 }
