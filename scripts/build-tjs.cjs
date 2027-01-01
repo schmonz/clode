@@ -1470,6 +1470,30 @@ function fixupLibuvRssOldDarwin(dir) {
   console.log('fixup libuv-rss-old-darwin: applied');
 }
 
+function fixupCaresAvailabilityOldDarwin(dir) {
+  // c-ares v1.34.9 ships Apple's dnsinfo.h. The 10.4u SDK (ppc and
+  // i386) has AvailabilityMacros.h but lacks Availability.h. Only the
+  // availability annotations need a fallback. Keep the resolver ABI and
+  // the SDK's own deployment checks even when targeting an older OS.
+  const f = path.join(dir, 'deps/c-ares/src/lib/thirdparty/apple/dnsinfo.h');
+  const src = fs.readFileSync(f, 'utf8');
+  const anchor = '#include <Availability.h>\n';
+  const guard = '#if __has_include(<Availability.h>)\n'
+    + '#  include <Availability.h>\n'
+    + '#else\n'
+    + '#  define __OSX_AVAILABLE_STARTING(mac, ios)\n'
+    + '#endif\n';
+  if (src.includes(guard)) {
+    console.log('fixup cares-availability-old-darwin: already applied');
+    return;
+  }
+  if (!src.includes(anchor)) {
+    throw new Error('fixup cares-availability-old-darwin: anchor not found (dnsinfo.h changed under the pin)');
+  }
+  fs.writeFileSync(f, src.replace(anchor, guard));
+  console.log('fixup cares-availability-old-darwin: applied');
+}
+
 function fixupTjsStaticAssertOldDarwin(dir) {
   // mod_tls.c (new with txiki v26.11.0) spells a compile-time check
   // static_assert, the C11 <assert.h> macro; old Apple SDKs' <assert.h>
@@ -3930,6 +3954,7 @@ if (buildOnly) {
   fixupLibuvSpawnCloexecOldDarwin(tjsDir);
   fixupLibuvOpenCloexecOldDarwin(tjsDir);
   fixupLibuvRssOldDarwin(tjsDir);
+  fixupCaresAvailabilityOldDarwin(tjsDir);
   fixupTjsStaticAssertOldDarwin(tjsDir);
   fixupLibuvUdpSsmOldDarwin(tjsDir);
   fixupLibuvMsgXOldDarwin(tjsDir);

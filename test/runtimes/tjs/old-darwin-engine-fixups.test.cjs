@@ -95,9 +95,15 @@ const CORE_C = 'deps/libuv/src/unix/core.c';
 const FS_C = 'deps/libuv/src/unix/fs.c';
 const DARWIN_C = 'deps/libuv/src/unix/darwin.c';
 const TLS_C = 'src/mod_tls.c';
-const UPSTREAM = { [CORE_C]: OPEN_CLOEXEC, [FS_C]: MKSTEMP, [DARWIN_C]: RSS, [TLS_C]: MOD_TLS };
+const DNSINFO_H = 'deps/c-ares/src/lib/thirdparty/apple/dnsinfo.h';
+const DNSINFO = `#include <Availability.h>
+#include <AvailabilityMacros.h>
+void dns_configuration_free(void *config) __OSX_AVAILABLE_STARTING(__MAC_10_4,__IPHONE_2_0);
+`;
+const UPSTREAM = { [DNSINFO_H]: DNSINFO, [CORE_C]: OPEN_CLOEXEC, [FS_C]: MKSTEMP, [DARWIN_C]: RSS, [TLS_C]: MOD_TLS };
 
 const FIXUPS = {
+  fixupCaresAvailabilityOldDarwin: [DNSINFO_H],
   fixupLibuvOpenCloexecOldDarwin: [CORE_C, FS_C],
   fixupLibuvRssOldDarwin: [DARWIN_C],
   fixupTjsStaticAssertOldDarwin: [TLS_C],
@@ -255,4 +261,24 @@ test('static_assert is kept as a check, not dropped, where <assert.h> has no suc
   const bad = compile(text.replace('(64 * 1024)', '(60 * 1024)'));
   assert.notStrictEqual(bad.status, 0, 'a budget that is not a multiple must not compile');
   assert.match(bad.stderr, /TLS_WRITE_BUDGET must be a multiple/);
+});
+
+test('c-ares dnsinfo compiles on Tiger and keeps SDK availability annotations when supplied', { skip: ccSkip }, (t) => {
+  const header = patched(t, 'fixupCaresAvailabilityOldDarwin')[DNSINFO_H];
+  const dir = tree(t, { 'dnsinfo.h': header, 'AvailabilityMacros.h': '#define MAC_OS_X_VERSION_MIN_REQUIRED 1040\n' });
+  const compile = () => {
+    const source = `#include "dnsinfo.h"
+void (*check)(void *) = dns_configuration_free;
+`;
+    return spawnSync(CC, ['-nostdinc', '-I.', '-fsyntax-only', '-Werror=deprecated-declarations', '-x', 'c', '-'],
+      { cwd: dir, input: source, encoding: 'utf8' });
+  };
+  const tiger = compile();
+  assert.strictEqual(tiger.status, 0, tiger.stderr);
+  // Make the SDK annotation observable even with the same 10.4 deployment target.
+  fs.writeFileSync(path.join(dir, 'Availability.h'),
+    '#define __OSX_AVAILABLE_STARTING(mac, ios) __attribute__((deprecated))\n');
+  const newer = compile();
+  assert.notStrictEqual(newer.status, 0);
+  assert.match(newer.stderr, /dns_configuration_free.*deprecated/);
 });
