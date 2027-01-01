@@ -5,22 +5,35 @@ const { verifiedImage, rangesOf } = require('./map.cjs');
 
 // Only carry scheduling hints. The translator re-decodes the current
 // bytes and binds all addresses independently, including RIP-relative ones.
-function parseMap(hash, map) {
+function scanMap(hash, map, rows) {
   if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('invalid map identity');
   const header = hash + '\nfunctions-v1\n';
   if (map.length > 3 * 1024 * 1024 || !map.startsWith(header) || !map.endsWith('\n'))
     throw new Error('invalid map header');
-  const rows = new Map();
-  let last = 0;
-  for (const line of map.slice(header.length, -1).split('\n')) {
-    if (!/^[1-9][0-9]{0,9} [1-9][0-9]{0,9} [1-9][0-9]{0,9}$/.test(line))
-      throw new Error('invalid map row');
-    const [pc, end, weight] = line.split(' ').map(Number);
-    if (end > 0xffffffff || pc < last || pc >= end || weight > end - pc || rows.size >= 65536)
+  // Sticky matching requires each row to begin exactly where the last ended.
+  const row = /([1-9][0-9]{0,9}) ([1-9][0-9]{0,9}) ([1-9][0-9]{0,9})\n/y;
+  row.lastIndex = header.length;
+  let count = 0, last = 0;
+  do {
+    const match = row.exec(map);
+    if (!match) throw new Error('invalid map row');
+    const pc = Number(match[1]), end = Number(match[2]), weight = Number(match[3]);
+    if (end > 0xffffffff || pc < last || pc >= end || weight > end - pc || count >= 65536)
       throw new Error('invalid map range or reach count');
-    rows.set(pc, { pc, end, weight });
+    if (rows) rows.set(pc, { pc, end, weight });
     last = end;
-  }
+    count++;
+  } while (row.lastIndex < map.length);
+  return { count, header };
+}
+
+function countMap(hash, map) {
+  return scanMap(hash, map).count;
+}
+
+function parseMap(hash, map) {
+  const rows = new Map();
+  const { header } = scanMap(hash, map, rows);
   return { rows, header };
 }
 
@@ -71,7 +84,7 @@ function carry(previous, current) {
     .map(r => [r.pc, r.end, r.weight].join(' ') + '\n').join('');
 }
 
-module.exports = { carry, parseMap };
+module.exports = { carry, countMap, parseMap };
 if (require.main === module) {
   function read(file, mib) {
     const stat = fs.statSync(file);

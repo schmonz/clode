@@ -6,7 +6,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { targetFromNode } = require('../../scripts/canonical-name.cjs');
 const { sha256Of } = require('../../libexec/clode-net.cjs');
-const { parseMap } = require('./carry.cjs');
+const { countMap } = require('./carry.cjs');
 const { read } = require('./record.cjs');
 const sha = data => createHash('sha256').update(data).digest('hex');
 
@@ -28,7 +28,7 @@ function identity(name, digest, map, build) {
   if (!/^(linux|netbsd)-(amd64|arm64)$/.test(name)) throw new Error('unsupported lift target ' + name);
   const target = name.replace(/-amd64$/, '-x64');
   const data = read(map, 3 * 1024 * 1024);
-  const count = parseMap(digest, data.toString('utf8')).rows.size;
+  const count = countMap(digest, data.toString('utf8'));
   const manifest = read(path.join(build, 'translator.manifest'), 65536);
   const prefix = sha(digest + sha(data) + sha(manifest) + target);
   const tlb = manifest.toString('utf8').split('\n').includes('memory tlb');

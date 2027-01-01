@@ -202,3 +202,19 @@ test('dedicated TLB builds verify the early batch and publish a complete paralle
     fs.writeFileSync(path.join(tmp, 'translator.manifest'), 'lift-tool 2\n');
     assert.equal(choose([v], opts), null);
   });
+
+test('launch map counting enforces the scheduling parser boundaries without materializing rows', () => {
+  const { countMap, parseMap } = require('../../../tools/lift/carry.cjs');
+  const digest = sha('image');
+  const head = digest + '\nfunctions-v1\n';
+  const max = Array.from({ length: 65536 }, (_, i) => (i + 1) + ' ' + (i + 2) + ' 1\n').join('');
+  for (const [body, count] of [['1 2 1\n4294967294 4294967295 1\n', 2], [max, 65536]]) {
+    assert.equal(countMap(digest, head + body), count);
+    assert.equal(parseMap(digest, head + body).rows.size, count);
+  }
+  for (const body of ['', '1 2 1', '0 1 1\n', '1 2 0\n', '1 2 2\n', '1 1 1\n',
+    '1 4 1\n2 5 1\n', '1 4294967296 1\n', '01 2 1\n', '1 2 1\r\n', '1 2 1\n\n',
+    '1 2 1\njunk\n3 4 1\n', max + '65537 65538 1\n']) {
+    for (const check of [parseMap, countMap]) assert.throws(() => check(digest, head + body), /invalid map/);
+  }
+});
