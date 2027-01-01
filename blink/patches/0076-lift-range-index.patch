@@ -1,0 +1,68 @@
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -254,2 +254,17 @@
+-static bool LiftContainsPc(const struct LiftLib *lib, bool ordered, uint32_t pc) {
++// For ordered ranges, index the first possible match at each 64 KiB
++// boundary. Allocation failure falls back to the full binary search.
++static unsigned *LiftRangeIndex(const struct LiftLib *lib) {
++  unsigned *index, i = 0;
++  if (lib->nranges < 1024) return 0;
++  index = malloc(65537 * sizeof *index);
++  if (!index) return 0;
++  for (unsigned b = 0; b <= 65536; ++b) {
++    while (i < lib->nranges && lib->ranges[i].hi <= ((uint64_t)b << 16)) ++i;
++    index[b] = i;
++  }
++  return index;
++}
++
++static bool LiftContainsPc(const struct LiftLib *lib, bool ordered,
++                           const unsigned *index, uint32_t pc) {
+   unsigned lo = 0, hi = lib->nranges;
+@@ -260,2 +275,7 @@
+   }
++  if (index) {
++    lo = index[pc >> 16];
++    // The answer may equal hi if it spans the next boundary.
++    hi = index[(pc >> 16) + 1];
++  }
+   // Find the first range whose exclusive end is above pc.
+@@ -281,2 +301,3 @@
+   uint8_t *prot = 0;
++  unsigned *index = 0;
+   int execfd = -1;
+@@ -474,3 +495,3 @@
+   bool ordered = LiftRangesOrdered(g_lib);
+-  uint64_t last_lo = 0, last_hi = 0;
++  if (ordered) index = LiftRangeIndex(g_lib);
+   for (i = 0; i < (1u << g_lib->bits); ++i) {
+@@ -481,19 +502,3 @@
+     target = (intptr_t)g_lib->table + slot->off;
+-    if (slot->pc >= last_lo && slot->pc < last_hi) {
+-      ok = true;
+-    } else {
+-      ok = LiftContainsPc(g_lib, ordered, slot->pc);
+-      if (ok && ordered) {
+-        unsigned lo = 0, hi = g_lib->nranges;
+-        while (lo < hi) {
+-          unsigned mid = lo + (hi - lo) / 2;
+-          if (g_lib->ranges[mid].hi <= slot->pc) lo = mid + 1;
+-          else hi = mid;
+-        }
+-        if (lo < g_lib->nranges) {
+-          last_lo = g_lib->ranges[lo].lo;
+-          last_hi = g_lib->ranges[lo].hi;
+-        }
+-      }
+-    }
++    ok = LiftContainsPc(g_lib, ordered, index, slot->pc);
+     if (!ok ||
+@@ -506,2 +511,4 @@
+   }
++  free(index);
++  index = 0;
+   prot = calloc(g_size / page, 1);
+@@ -573,2 +580,3 @@
+   if (execfd != -1) close(execfd);
++  free(index);
+   free(prot);

@@ -1055,6 +1055,26 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
         {}, table ? 'add: 42\n' : 'add: 1042\n');
     }
   });
+  await t.test('large ordered ranges include their start and exclude their end', () => {
+    for (const valid of [true, false]) {
+      const b = Buffer.from(f.data);
+      const info = elf(b);
+      b.writeUInt32LE(1024, info.fileOffset(info.symbol('lift_lib')) + 16);
+      narrow(b, rows => {
+        // The first 1016 ranges all end before the guest text. The final
+        // occupied PC is exactly at the end of the last range on rejection.
+        assert.ok(rows[0][0] > 1016);
+        const pc = rows[7][0];
+        rows[7] = valid ? [pc, 2 ** 32] : [pc - 1, pc];
+        assert.ok(rows[6][1] <= rows[7][0]);
+        rows.unshift(...Array.from({ length: 1016 }, (_, i) => [i, i + 1]));
+      });
+      const file = path.join(c.tmp, 'large-' + valid + '.so');
+      fs.writeFileSync(file, b);
+      checkRun(c, f, ['-m'], file, 'lift: not used: ' +
+        (valid ? 'needs memory kind 1' : 'no lift_lib'));
+    }
+  });
   for (const order of ['ascending', 'reverse', 'nested']) {
     await t.test('valid ranges: ' + order, () => {
       const b = Buffer.from(f.data);

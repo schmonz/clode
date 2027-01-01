@@ -5,7 +5,8 @@
 
 static const uint8_t guest_id[] = LIFT_GUEST_ID_BYTES;
 extern const struct LiftEnt entries[8];
-static const struct LiftRange ranges[] = {
+// The loader tests expand the eight live ranges into a large ordered table.
+static const struct LiftRange ranges[1024] = {
   {LIFT_GUEST_ADD, LIFT_GUEST_ADD + 4},
   {LIFT_GUEST_PARTIAL, LIFT_GUEST_PARTIAL_SECOND + 4},
   {LIFT_GUEST_SPIN, LIFT_GUEST_SPIN_END},
