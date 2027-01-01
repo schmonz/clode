@@ -1,9 +1,9 @@
 {
   "run": "netbsd-arm64-vm",
   "engine": "netbsd-arm64",
-  "commit": "9a11ecb6f825856a403f879983244b3f30e472ab",
-  "date": "2026-12-31",
-  "when": "2026-12-31T08:44:13.067Z",
+  "commit": "bd5dc228882e1965ad59801ec8a20065310b2e09",
+  "date": "2027-01-01",
+  "when": "2027-01-01T07:35:57.444Z",
   "attempts": 1,
   "priorFailures": [],
   "host": {
@@ -13,39 +13,39 @@
     "node": "v24.18.0"
   },
   "quaude": {
-    "sha256": "02e8708f4ea209841682b98dcbd9348d1e9690203ea92bf4e61f16bcc1cf5abd",
-    "bytes": 123262560,
+    "sha256": "87644e8030644df47b6b81ff6c43ffa83be43399013cda9e65ba80c43d9c60ab",
+    "bytes": 123283353,
     "version": "2.1.337 (Claude Code)",
     "provider": "2.1.337",
     "engine": {
-      "sha256": "a0b7f014f8a8b207faeafcb3039c8ec5bbe0593ca51ca8f44190a7871aa411d1",
-      "bytes": 7885688
+      "sha256": "f58e931887226896ca9ed585fc38982ad63f2cbf06aed9dad3c8a8c535920045",
+      "bytes": 7893784
     }
   },
   "inputs": {
-    "engine": "675bd294b6d00b56f651456a97c5be51bf372123d6eb85f86018d4ade1ca185a",
-    "quaude": "fd6e0232ccd5af3e07c12422a30cc0039955c58ae9a351953d63f53c8bb1e010",
-    "drivers": "41c01973e63e92f9fafe8ee7d1f1110b9707994a928513790391ebafd5383a90"
+    "engine": "4e582397ad0269db5971d12dfba8cfea6c389620c5324c8364c86abdb5716160",
+    "quaude": "d58f972f25e6bc2ea78042060f196276a031ade24e99f5168fe9058366d09429",
+    "drivers": "82d5476b55d0e6e1f769a03c3e3eccd54d7b93aa90c57b328e573164458a3f06"
   },
   "command": "node scripts/ci/netbsd-arm64-evidence.mjs",
   "timeoutScale": 3,
-  "seconds": 284,
+  "seconds": 276,
   "steps": [
     {
       "name": "engine",
-      "seconds": 151,
+      "seconds": 140,
       "status": 0,
       "signal": null
     },
     {
       "name": "provider",
-      "seconds": 19,
+      "seconds": 15,
       "status": 0,
       "signal": null
     },
     {
       "name": "quaude",
-      "seconds": 39,
+      "seconds": 40,
       "status": 0,
       "signal": null
     },
@@ -72,7 +72,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 20
+      "seconds": 22
     },
     {
       "lane": 1,
@@ -94,7 +94,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 7
+      "seconds": 11
     },
     {
       "lane": 1,
@@ -113,7 +113,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 30
+      "seconds": 37
     },
     {
       "lane": 2,
@@ -124,7 +124,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 13
+      "seconds": 17
     },
     {
       "lane": 3,
@@ -135,7 +135,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 31
+      "seconds": 38
     },
     {
       "lane": 3,
@@ -146,7 +146,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 6
+      "seconds": 8
     },
     {
       "lane": 3,
@@ -157,7 +157,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 7
+      "seconds": 10
     },
     {
       "lane": 4,
@@ -168,7 +168,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 54
+      "seconds": 60
     },
     {
       "lane": 4,
@@ -379,7 +379,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 819,
+      "line": 813,
       "name": "ReportFindings, Workflow and ListAgents in a built naude: every tool_result equals native's (Workflow: the pinned divergence)",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -387,8 +387,8 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 794,
-      "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's (ListAgents: the named divergence)",
+      "line": 788,
+      "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's",
       "nesting": 0
     },
     {
@@ -424,21 +424,21 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1065,
+      "line": 1058,
       "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1086,
+      "line": 1079,
       "name": "an answer this file pins for one side diverges and is no failure; any other wrong answer is one",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1115,
+      "line": 1108,
       "name": "every Phase A call in a built naude in interactive: each tool_result, and what the turn left, equal native's",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -446,7 +446,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1115,
+      "line": 1108,
       "name": "every Phase A call in a built naude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -454,7 +454,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1115,
+      "line": 1108,
       "name": "every Phase A call in a built naude in permission:auto: each tool_result, and what the turn left, equal native's",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -462,7 +462,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1115,
+      "line": 1108,
       "name": "every Phase A call in a built naude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -470,7 +470,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1115,
+      "line": 1108,
       "name": "every Phase A call in a built naude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -478,7 +478,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1115,
+      "line": 1108,
       "name": "every Phase A call in a built naude in permission:plan: each tool_result, and what the turn left, equal native's",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -486,7 +486,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1115,
+      "line": 1108,
       "name": "every Phase A call in a built naude in print: each tool_result, and what the turn left, equal native's",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -494,7 +494,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1115,
+      "line": 1108,
       "name": "every Phase A call in a built naude in unlisted: each tool_result, and what the turn left, equal native's",
       "nesting": 0,
       "skip": "naude does not run on netbsd-arm64"
@@ -502,130 +502,130 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1095,
+      "line": 1088,
       "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1095,
+      "line": 1088,
       "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1095,
+      "line": 1088,
       "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1095,
+      "line": 1088,
       "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1095,
+      "line": 1088,
       "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1095,
+      "line": 1088,
       "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1095,
+      "line": 1088,
       "name": "every Phase A call in a built quaude in print: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1095,
+      "line": 1088,
       "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1105,
+      "line": 1098,
       "name": "native answers every Phase A call in interactive as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1105,
+      "line": 1098,
       "name": "native answers every Phase A call in permission:acceptEdits as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1105,
+      "line": 1098,
       "name": "native answers every Phase A call in permission:auto as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1105,
+      "line": 1098,
       "name": "native answers every Phase A call in permission:bypassPermissions as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1105,
+      "line": 1098,
       "name": "native answers every Phase A call in permission:dontAsk as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1105,
+      "line": 1098,
       "name": "native answers every Phase A call in permission:plan as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1105,
+      "line": 1098,
       "name": "native answers every Phase A call in print as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 1105,
+      "line": 1098,
       "name": "native answers every Phase A call in unlisted as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 804,
+      "line": 798,
       "name": "native answers the Task 5 script as T5_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -633,7 +633,7 @@
       "line": 594,
       "name": "native answers the session script as SESSION_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -641,7 +641,7 @@
       "line": 336,
       "name": "native answers the task script as TASK_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -649,7 +649,7 @@
       "line": 395,
       "name": "native answers the zsh Bash turn as ZSH_DONE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -657,7 +657,7 @@
       "line": 149,
       "name": "native answers this script as NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -680,7 +680,7 @@
       "line": 127,
       "name": "native fetches the same page and answers as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.kS0edo/no-providers/2.1.337/ and /tmp/clode-evidence.kS0edo/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     }
   ],
   "cells": [
@@ -806,7 +806,7 @@
       "passed": true,
       "tests": [
         {
-          "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's (ListAgents: the named divergence)",
+          "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
         }
@@ -2468,7 +2468,7 @@
       "passed": true,
       "tests": [
         {
-          "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's (ListAgents: the named divergence)",
+          "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
         }
@@ -2909,7 +2909,7 @@
       "passed": true,
       "tests": [
         {
-          "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's (ListAgents: the named divergence)",
+          "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
         }
@@ -4099,7 +4099,7 @@
       "passed": true,
       "tests": [
         {
-          "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's (ListAgents: the named divergence)",
+          "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
         }
