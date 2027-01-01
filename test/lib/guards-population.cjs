@@ -272,6 +272,11 @@ const GUARD_EXCLUSIONS = [
       + 'test/launcher/native-not-from-path.test.cjs).',
   },
   {
+    file: 'lift-checkout.test.cjs',
+    because: 'behavioural tests run the installed worker via require.resolve on clode-main.cjs. They read '
+      + 'the fixture logs, receipts and libraries produced in temporary workspaces. No source is scanned.',
+  },
+  {
     file: 'blink-build.test.cjs',
     because: 'behavioural tests of a Blink this test builds (or BLINK_BUILT names) running guests it assembles or '
       + 'compiles itself: READS_ARTIFACT fires on reading back OUTDIR/make.log and OUTDIR/configure.log, the logs of '

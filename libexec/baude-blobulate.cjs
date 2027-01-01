@@ -66,9 +66,9 @@ function payloadHasher() {
   return {
     update(chunk) { h.update(chunk); },
     digest() {
-      const hex = h.digest();
-      if (!/^[a-f0-9]{64}$/.test(hex)) throw new Error('invalid native SHA-256 result');
-      return Uint8Array.from(hex.match(/../g), pair => parseInt(pair, 16));
+      const bytes = h.bytes();
+      if (!(bytes instanceof Uint8Array) || bytes.length !== 32) throw new Error('invalid native SHA-256 result');
+      return bytes;
     },
   };
 }

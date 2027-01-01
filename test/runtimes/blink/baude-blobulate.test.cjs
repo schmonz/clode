@@ -167,7 +167,7 @@ test('native builder streams payload bytes through tjs:hashing during assembly a
     calls.push(chunks);
     return {
       update(bytes) { chunks.push(bytes.length); h.update(bytes); },
-      digest() { return h.digest('hex'); },
+      bytes() { return new Uint8Array(h.digest()); },
     };
   } };
   const d = tmpdir(t);
