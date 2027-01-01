@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 const repo = path.resolve(import.meta.dirname, '..');
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
 Object.assign(env, {
-  GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull, GIT_ALLOW_PROTOCOL: '',
+  GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : os.devNull, GIT_ALLOW_PROTOCOL: '',
   GIT_AUTHOR_NAME: 'Runtime patches', GIT_AUTHOR_EMAIL: 'patches@example.invalid',
   GIT_COMMITTER_NAME: 'Runtime patches', GIT_COMMITTER_EMAIL: 'patches@example.invalid',
   GIT_EDITOR: 'false', LC_ALL: 'C',

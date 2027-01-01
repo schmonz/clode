@@ -47,7 +47,7 @@ test('builder uses the source commit in clean clones regardless of mtime or ambi
   delete env.SOURCE_DATE_EPOCH;
   const git = (...args) => execFileSync('git', args, {
     cwd: root, stdio: 'pipe',
-    env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+    env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : os.devNull,
       GIT_AUTHOR_DATE: '1600000000 +0000', GIT_COMMITTER_DATE: '1700000000 +0000' },
   });
   git('init', '.');
