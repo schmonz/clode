@@ -3579,3 +3579,36 @@ locked result and before printing the ordering result. This suggests
 a scheduling cost in the two-thread test. The Ubuntu run's last
 completed phase is unknown. The harness now prints the tail of both
 child streams on spawn errors. The deadline and oracle are unchanged.
+
+## Installed builder, January 1, 2027
+
+On NetBSD 11.0_RC2 arm64 with PIE, PaX mprotect and ASLR enabled, the
+relay built commit 647deb4 using the native engine from dd80855 and
+Blink a46517e with patches 0001–0077. The command was
+`CLODE_TJS=... CLODE_BLINK_BUNDLE=... node scripts/stage0.mjs bootstrap --out ...`.
+`node scripts/ci/check-blink-bundle.cjs BUILDER BLINK_DIR` compared the
+embedded runtime and both licenses to the original kit and passed.
+
+With only the resulting binary in a distribution directory, a fresh
+private home, no credentials, no channel or routing options and an
+unrelated working directory, `clode install` took 1 s. The first
+`claude --version` fetched 2.1.358 and printed `2.1.358 (Claude Code)`
+in 83 s. The next run printed the same version in 1 s. A logged-out
+`claude -p hello` printed the login request and exited 1 in 7 s.
+In a subsequent quiet run of 100 installed `claude -p hello` prompts
+with a 120 s timeout each, all 100 exited 1, printed exactly
+`Not logged in · Please run /login` plus a newline and had empty stderr.
+Median elapsed time was 6.963 s, p95 7.310 s and maximum 8.110 s.
+This measures ordinary emulation through the login check.
+
+On Linux x64, which normally runs upstream directly, a local run of
+the same install sequence with `CLODE_FORCE_ROUTE=baude` and the
+streaming payload changes in 1300680 fetched 2.1.358 in 53.14 s,
+repeated in 3.50 s and reached the logged-out response in 8.41 s.
+In a separate local Messages API test, `claude -p 'Read fixture.txt'
+--allowedTools Read --max-turns 3` returned the fixture contents in
+the Read tool result and printed PONG on both that install and the
+647deb4 launcher code with a privately translated 2.1.353. The latter
+used a separately provided tool, numeric map and prefilled object cache.
+The Blink log showed library selection and advancing translated PCs.
+These probes used a mock key and made no authenticated service request.

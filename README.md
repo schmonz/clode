@@ -32,11 +32,28 @@ This repo contains no Anthropic code, only a tool that, by request:
 
 ## Running newer upstream releases (`baude`)
 
-`clode install` links `~/.local/bin/claude` to `clode` (or invoke `clode run`).
-On hosts without a native Claude Code binary, it fetches upstream
-`linux-x64-musl` `claude`, wraps it with a patched
-[Blink](https://github.com/jart/blink) emulator as a single `baude` executable,
-and runs it. Ordinary releases do not yet ship pre-translated speed-up libraries.
+On NetBSD amd64 and arm64 and OpenBSD amd64, the native release builder
+includes [Blink](https://github.com/jart/blink) and the musl loader. Put
+`clode` somewhere permanent and run these commands.
+
+```sh
+./clode install
+~/.local/bin/claude --version
+```
+
+The first command links `~/.local/bin/claude` to this copy of `clode`. The
+second downloads Claude Code for Linux x64 musl from the upstream channel,
+checks its digest and packages it locally with Blink as `baude`. The first
+launch can take a minute or more. Later launches reuse the local executable.
+You can also use `./clode run` without changing the link.
+
+On hosts that run upstream's own binary, `clode` prefers it. Other platforms
+without a bundled Blink runtime still need a matching local Blink build.
+See [the platform measurements](docs/baude-reliability.md) for coverage.
+
+Background translation is experimental. It needs a matching local translator
+and a tested numeric map. A standard BSD install currently runs under
+emulation. Release binaries contain no translated Claude Code.
 
 ## Runtime dependencies
 

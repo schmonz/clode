@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Run newer Claude Code on NetBSD amd64 and arm64 and OpenBSD amd64.**
+  The native `clode` builders for these platforms include Blink and the
+  musl loader. Run `clode install`, then `claude`. The first run downloads
+  Claude Code from upstream and prepares it locally. Later runs reuse it.
+  No route override is needed. Interactive and background sessions have
+  limited testing. The OpenBSD builder targets 7.9.
+- **Experimental local translation.** The launcher can use a matching
+  translation and prepare one in the background when a local translator
+  and tested map are available. A standard install uses emulation on
+  the BSDs above. Translated libraries are never included in a release.
+- **quaude networking.** WebSockets support CONNECT proxies, separate TLS
+  settings for the proxy and destination, and safer credential handling
+  across redirects. Unix-domain sockets now expose peer credentials.
+- **quaude on Linux.** Child processes can inherit the extra file
+  descriptors required by the bubblewrap sandbox. Sandbox checks also
+  recognize read-only filesystem errors.
+
 ## 0.20261125.1
 
 The command line names what it acts on. Five spellings are **gone** — each is now a usage
