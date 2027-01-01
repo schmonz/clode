@@ -468,15 +468,26 @@ ordinarily. Set CLODE_LIFT_LATEST=1 to consider only the newest version.
 CLODE_LIFT=0 disables translation. Explicit BLINK_LIFT or BAUDE_MEMORY
 settings take precedence. The experiment retains the working and pending inputs while enabled.
 
-For a verified local selection, the checkout launcher gives Blink a private
-`guest.id` file beside the selected library. Early and complete copies have
-separate caches. On a hit Blink trusts the cached digest of the unpacked
-guest, including the earlier interpreter edit checks. This requires trusted
-private storage with reliable file identity and modification timestamps.
-The launcher still checks the input and library digests on each selection.
-Set `CLODE_LIFT_VERIFY=1` to force Blink to verify the guest again without
-reading or updating the cache. An explicit `BLINK_LIFT_ID_CACHE` overrides
-the path. An empty value disables caching.
+By default the launcher hashes the guest, library and packaged inputs on
+each selection. On trusted private storage with reliable inode and change
+timestamps, set `CLODE_LIFT_TRUST_STAT=1` to reuse verified digests. Only
+use this if you control all writers and the clocks and metadata are reliable
+for the workspace, launcher inputs and unpacked guest. A stale timestamp or
+forged record could cause the wrong code to run.
+
+The launcher records digests under `CLODE_LIFT_WORK` and checks device,
+inode, size, modification time and change time. It rehashes inputs with
+missing metadata, whole-second change timestamps or changes within the
+last two seconds. It still checks the receipt, map and manifest on each
+selection. Building, exporting and accepting transfers always use full
+digests.
+
+This option also gives Blink a private `guest.id` beside the selected
+library. Early and complete copies use separate files. Blink trusts its
+cached guest digest and previous interpreter checks on a metadata match,
+including on filesystems with coarse timestamps. An explicit
+`BLINK_LIFT_ID_CACHE` overrides that path. An empty value disables Blink's
+cache. Set `CLODE_LIFT_VERIFY=1` to bypass both caches.
 
 Set CLODE_LIFT_BACKGROUND=1 to prepare the newest installed input on a
 user launch when a matching staged map exists. On a shared build host,

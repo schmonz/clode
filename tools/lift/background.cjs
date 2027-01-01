@@ -140,10 +140,11 @@ async function ensureMap(version, digest, env) {
 }
 
 function launchChoice(versions, env, opts = config(env), queue = schedule) {
-  const choice = choose(versions, opts);
+  const trustStat = env.CLODE_LIFT_TRUST_STAT === '1' && env.CLODE_LIFT_VERIFY !== '1';
+  const choice = choose(versions, opts, trustStat);
   // Only a verified translation has a private directory for Blink's cache.
   // An explicit empty path disables caching.
-  if (choice && env.BLINK_LIFT_ID_CACHE === undefined) {
+  if (trustStat && choice && env.BLINK_LIFT_ID_CACHE === undefined) {
     choice.env.BLINK_LIFT_ID_CACHE = path.join(path.dirname(choice.env.BLINK_LIFT), 'guest.id');
   }
   if (env.CLODE_LIFT_BACKGROUND === '1' && (choice?.partial || choice?.selected !== versions[0])) {

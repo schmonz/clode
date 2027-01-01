@@ -125,12 +125,12 @@ function defaultBlobulateInputs(env) {
 
 // The checkout translator selects by digest, so its packaged version
 // must also match after an equal-length guest or loader replacement.
-function blobulatedFrom(out, { blink, loader, claude, verifyPayload }) {
+function blobulatedFrom(out, { blink, loader, claude, verifyPayload, hash = payloadHash }) {
   if (!carriesBlink(out, blink)) return false;
   const t = readTrailerFromFile(out);
   try {
     return !!t && t.loaderLen === fs.statSync(loader).size && t.claudeLen === fs.statSync(claude).size &&
-      (!verifyPayload || t.sha256 === payloadHash(loader, claude));
+      (!verifyPayload || t.sha256 === hash(loader, claude));
   } catch { return false; }
 }
 
@@ -162,7 +162,7 @@ async function prepare(versionPath, route, env = process.env, opts = {}) {
     if (!fs.existsSync(p)) throw new Error(`clode: baude needs ${p}, which does not exist (build it with scripts/build-blink.sh)`);
   }
   const out = path.join(clodeDataDir(env), 'baude', version);
-  if (fs.existsSync(out) && blobulatedFrom(out, { blink, loader, claude: versionPath, verifyPayload: opts.verifyPayload })) return out;
+  if (fs.existsSync(out) && blobulatedFrom(out, { blink, loader, claude: versionPath, verifyPayload: opts.verifyPayload, hash: opts.payloadHash })) return out;
   fs.mkdirSync(path.dirname(out), { recursive: true });
   sweepDeadPartials(path.dirname(out), BLOBULATE_PARTIAL);
   await (opts.blobulate || blobulateBaude)({ blink, loader, claude: versionPath, version, out });

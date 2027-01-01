@@ -18,10 +18,10 @@ function privateDir(dir) {
   return dir;
 }
 
-function guestHash(guest) {
+function guestHash(guest, hash = sha256Of) {
   const stat = fs.lstatSync(guest);
   if (!stat.isFile() || stat.size > 2 ** 30) throw new Error('invalid guest size or type');
-  return sha256Of(guest);
+  return hash(guest);
 }
 
 function identity(name, digest, map, build) {

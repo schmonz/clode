@@ -360,7 +360,7 @@ function knownFormat(v, env, detect) {
 
 // The executable to run for an on-disk version, and its route. The floor and the baude opt-in first: a refused
 // version is not read.
-async function prepareVersion(v, c) {
+async function prepareVersion(v, c, lift) {
   const floor = checkLauncherFloor(v.version);
   if (floor) throw new Error(floor);
   // The bytes are already here, so the only manifest question routing asks (does it offer the baude provider) was
@@ -370,7 +370,7 @@ async function prepareVersion(v, c) {
   knownFormat(v, c.env, c.detect);
   const exe = await prepare(v.path, route, c.env,
     { blink: c.blink, loader: c.loader, blobulate: c.blobulate, checkInput: c.checkInput,
-      verifyPayload: !!c.chooseLift });
+      verifyPayload: !!c.chooseLift, payloadHash: lift?.payloadHash });
   return { exe, route };
 }
 
@@ -491,7 +491,7 @@ async function launch(args, ctx) {
           c.stderr.write('clode: skipping translation: ' + e.message + '\n');
         }
       }
-      ({ exe, route } = await prepareVersion(selected, c));
+      ({ exe, route } = await prepareVersion(selected, c, lift));
     }
   } catch (e) {
     const msg = String(e && e.message || e);

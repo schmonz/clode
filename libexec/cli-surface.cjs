@@ -336,6 +336,8 @@ const CHECKOUT_ONLY_VERBS = {
       { name: 'CLODE_LIFT_MAPS', doc: 'trusted HTTPS or file URL for missing maps' },
       { name: 'CLODE_LIFT_BACKGROUND=1', doc: 'prepare the newest input in the background' },
       { name: 'CLODE_LIFT_SCHEDULER', doc: 'absolute path to big-job on a shared host' },
+      { name: 'CLODE_LIFT_TRUST_STAT=1', doc: 'reuse verified digests on trusted private storage with reliable timestamps' },
+      { name: 'CLODE_LIFT_VERIFY=1', doc: 'force full digest checks even when caching is enabled' },
       { name: 'CLODE_LIFT_LATEST=1', doc: 'use the latest version even before translation finishes' },
       { name: 'CLODE_LIFT=0', doc: 'disable translation for checkout launches' },
     ],

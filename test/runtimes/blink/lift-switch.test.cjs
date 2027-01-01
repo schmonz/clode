@@ -124,7 +124,7 @@ test('first batch serves a fresh install and never displaces an older completed 
   assert.equal(batches, 1);
   const { launchChoice } = require('../../../tools/lift/background.cjs');
   let queued;
-  const resume = () => launchChoice([next], { CLODE_LIFT_BACKGROUND: '1' },
+  const resume = () => launchChoice([next], { CLODE_LIFT_BACKGROUND: '1', CLODE_LIFT_TRUST_STAT: '1' },
     opts, v => { queued = v; });
   const early = resume();
   assert.ok(early.partial);
@@ -146,9 +146,114 @@ test('first batch serves a fresh install and never displaces an older completed 
   assert.equal(ready.env.BLINK_LIFT_ID_CACHE, path.join(path.dirname(ready.env.BLINK_LIFT), 'guest.id'));
   assert.notEqual(ready.env.BLINK_LIFT_ID_CACHE, early.env.BLINK_LIFT_ID_CACHE);
   for (const override of ['', path.join(tmp, 'custom')]) {
-    const choice = launchChoice([next], { BLINK_LIFT_ID_CACHE: override }, opts);
+    const choice = launchChoice([next], { CLODE_LIFT_TRUST_STAT: '1', BLINK_LIFT_ID_CACHE: override }, opts);
     assert.ok(!Object.hasOwn(choice.env, 'BLINK_LIFT_ID_CACHE'));
   }
   assert.equal(launchChoice([next], {}, { ...opts, disabled: true }), null);
   assert.equal(queued, undefined);
+});
+
+test('trusted local launch memo reuses stable files only and keeps receipt checks live', { skip: NO_POSIX }, t => {
+  const { finish } = require('../../../tools/lift/switch.cjs');
+  const { launchChoice } = require('../../../tools/lift/background.cjs');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'launch-memo-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const opts = { work: root, stage: root, build: root, target: 'linux-amd64' };
+  const v = { path: path.join(root, 'guest'), version: '2.1.353' };
+  const loader = path.join(root, 'loader');
+  fs.writeFileSync(v.path, 'guest');
+  fs.writeFileSync(loader, 'loader');
+  fs.writeFileSync(path.join(root, 'translator.manifest'), 'tool');
+  fs.writeFileSync(path.join(root, v.version + '-' + sha('guest') + '.map'),
+    sha('guest') + '\nfunctions-v1\n100 101 1\n');
+  const lib = finish(v, opts, flags => fs.writeFileSync(flags['--out'], 'library')).BLINK_LIFT;
+  const receipt = path.join(path.dirname(lib), 'receipt');
+  const valid = fs.readFileSync(receipt);
+  // Simulate stable high-resolution storage independently of the test host.
+  // Only ctime changes on an in-place rewrite with mtime restored.
+  const stamps = new Map([[v.path, 1000000001n], [loader, 1000000001n], [lib, 1000000001n]]);
+  const lstat = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (file, options) => {
+    const st = lstat(file, options);
+    if (options?.bigint && stamps.has(file)) {
+      st.mtimeNs = 1000000001n;
+      st.ctimeNs = stamps.get(file);
+    }
+    return st;
+  });
+  const records = () => fs.readdirSync(root).filter(name => name.startsWith('.digest-'));
+  const select = env => launchChoice([v], env, opts);
+  const trusted = { CLODE_LIFT_TRUST_STAT: '1' };
+  assert.equal(select({}).payloadHash, undefined);
+  assert.equal(select({}).env.BLINK_LIFT_ID_CACHE, undefined);
+  assert.equal(select({ ...trusted, CLODE_LIFT_VERIFY: '1' }).payloadHash, undefined);
+  assert.deepEqual(records(), []);
+  const first = select(trusted);
+  assert.equal(first.payloadHash(loader, v.path), sha('loaderguest'));
+  const second = select(trusted);
+  assert.equal(second.payloadHash(loader, v.path), sha('loaderguest'));
+  assert.equal(records().length, 3);
+  fs.writeFileSync(receipt, 'wrong');
+  assert.equal(select(trusted), null);
+  fs.writeFileSync(receipt, valid);
+  fs.writeFileSync(loader, 'LOADER');
+  stamps.set(loader, 1000000002n);
+  assert.equal(select(trusted).payloadHash(loader, v.path), sha('LOADERguest'));
+  const original = fs.statSync(v.path);
+  fs.writeFileSync(v.path, 'GUEST');
+  fs.utimesSync(v.path, original.atime, original.mtime);
+  stamps.set(v.path, 1000000002n);
+  assert.equal(select(trusted), null);
+  fs.writeFileSync(v.path, 'guest');
+  stamps.set(v.path, 1000000003n);
+  assert.ok(select(trusted));
+  fs.writeFileSync(lib, 'LIBRARY');
+  stamps.set(lib, 1000000002n);
+  assert.equal(select(trusted), null);
+});
+
+test('private launch digest records miss on changes, corruption and insecure permissions', { skip: NO_POSIX }, t => {
+  const { launchDigest } = require('../../../tools/lift/switch.cjs');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'digest-memo-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'input');
+  fs.writeFileSync(file, 'file');
+  let calls = 0;
+  const hash = () => { calls++; return sha(fs.readFileSync(file)); };
+  // Model an older high-resolution stamp even on coarse test volumes.
+  let clock = 1000000001n;
+  const stat = name => {
+    const st = fs.lstatSync(name, { bigint: true });
+    st.ctimeNs = clock;
+    return st;
+  };
+  const get = () => launchDigest(root, [file], hash, stat);
+  assert.equal(get(), sha('file'));
+  assert.equal(get(), sha('file'));
+  assert.equal(calls, 1);
+  const record = path.join(root, fs.readdirSync(root).find(n => n.startsWith('.digest-')));
+  assert.equal(fs.statSync(record).mode & 0o777, 0o600);
+  fs.chmodSync(record, 0o644);
+  get();
+  assert.equal(calls, 2);
+  fs.writeFileSync(record, 'corrupt');
+  get();
+  assert.equal(calls, 3);
+  fs.unlinkSync(record);
+  fs.symlinkSync(file, record);
+  get();
+  assert.equal(calls, 4);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'file');
+  fs.unlinkSync(file);
+  fs.writeFileSync(file, 'next');
+  clock++;
+  assert.equal(get(), sha('next'));
+  assert.equal(calls, 5);
+  for (const stamp of [1000000000n, BigInt(Date.now()) * 1000000n, undefined]) {
+    clock = stamp;
+    const before = calls;
+    get();
+    get();
+    assert.equal(calls - before, 2);
+  }
 });

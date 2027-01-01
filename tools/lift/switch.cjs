@@ -1,6 +1,8 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash, randomUUID } = require('node:crypto');
+const { payloadHash } = require('../../libexec/baude-blobulate.cjs');
 const { sha256Of } = require('../../libexec/clode-net.cjs');
 const { checkLauncherFloor } = require('../../libexec/machine-code-policy.cjs');
 const { targetFromNode } = require('../../scripts/canonical-name.cjs');
@@ -15,9 +17,59 @@ function config(env) {
     warn: message => console.error('clode: ' + message), disabled: env.CLODE_LIFT === '0' };
 }
 
-function describe(v, opts) {
+const sha = text => createHash('sha256').update(text).digest('hex');
+
+// Opt-in for trusted private storage where changes update file identity.
+// A damaged or inaccessible record costs one full read. The digest check
+// covers accidental corruption, not a writer with access to the workspace.
+function launchDigest(root, files, calculate, stat = fs.lstatSync) {
+  function stamp() {
+    return files.map(file => {
+      const st = stat(file, { bigint: true });
+      const fields = [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs];
+      if (!st.isFile() || fields.some(x => typeof x !== 'bigint') || !st.ino || !st.ctimeNs)
+        throw new Error('missing file identity');
+      // A BigInt field may still have only whole-second resolution. Avoid
+      // publishing a stamp in the same clock tick as the last change.
+      if (st.ctimeNs % 1000000000n === 0n || st.ctimeNs >= BigInt(Date.now() - 2000) * 1000000n)
+        throw new Error('coarse or recent file identity');
+      return fields.join(':');
+    }).join('/');
+  }
+  let key, before, record;
+  try {
+    privateDir(root);
+    before = stamp();
+    key = sha(JSON.stringify(files));
+    record = path.join(root, '.digest-' + key);
+  } catch { return calculate(...files); }
+  const tag = digest => sha(key + ':' + before + ':' + digest);
+  try {
+    const st = fs.lstatSync(record);
+    if (st.isFile() && st.uid === process.getuid() && !(st.mode & 0o077) && st.size === 129) {
+      const text = fs.readFileSync(record, 'utf8');
+      const digest = text.slice(0, 64);
+      if (/^[a-f0-9]{64}$/.test(digest) && text === digest + ':' + tag(digest)) return digest;
+    }
+  } catch { /* missing or unreadable */ }
+  const digest = calculate(...files);
+  try {
+    if (stamp() === before) {
+      const tmp = record + '.' + randomUUID();
+      const fd = fs.openSync(tmp, 'wx', 0o600);
+      try {
+        try { fs.writeFileSync(fd, digest + ':' + tag(digest)); }
+        finally { fs.closeSync(fd); }
+        fs.renameSync(tmp, record);
+      } catch { fs.unlinkSync(tmp); }
+    }
+  } catch { /* optional cache */ }
+  return digest;
+}
+
+function describe(v, opts, hash) {
   if (!/^\d+\.\d+\.\d+$/.test(v.version) || checkLauncherFloor(v.version)) throw new Error('invalid version');
-  const digest = guestHash(v.path);
+  const digest = guestHash(v.path, hash);
   const map = path.join(opts.stage, v.version + '-' + digest + '.map');
   const { prefix, expected, count } = identity(opts.target, digest, map, opts.build);
   const root = privateDir(path.resolve(opts.work));
@@ -25,7 +77,7 @@ function describe(v, opts) {
   return { dir, expected, map, root, count };
 }
 
-function completed({ dir, expected }) {
+function completed({ dir, expected }, hash = sha256Of) {
   const st = fs.lstatSync(dir, { throwIfNoEntry: false });
   if (!st) return null;
   if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077))
@@ -33,7 +85,7 @@ function completed({ dir, expected }) {
   const lib = path.join(dir, 'library.so');
   const file = fs.lstatSync(lib);
   if (!file.isFile() || file.size > 512 * 1024 * 1024 ||
-      read(path.join(dir, 'receipt'), 400).toString() !== path.basename(dir) + ':' + expected + ':' + sha256Of(lib))
+      read(path.join(dir, 'receipt'), 400).toString() !== path.basename(dir) + ':' + expected + ':' + hash(lib))
     throw new Error('invalid translation receipt, move aside ' + dir + ' to rebuild');
   return { BLINK_LIFT: lib, BLINK_LIFT_EXPECTED: expected };
 }
@@ -91,17 +143,21 @@ function prepareBatches(v, opts, make) {
   return finish(v, opts, make);
 }
 
-function choose(versions, opts) {
+function choose(versions, opts, trustStat = false) {
   if (opts.disabled) return null;
+  const hash = trustStat ? file => launchDigest(opts.work, [file], sha256Of) : sha256Of;
+  const extra = trustStat ? {
+    payloadHash: (loader, guest) => launchDigest(opts.work, [loader, guest], payloadHash),
+  } : {};
   let fallback = null;
   for (const selected of opts.latest ? versions.slice(0, 1) : versions) {
     try {
-      const info = describe(selected, opts);
-      const env = completed(info);
-      if (env) return { selected, env };
+      const info = describe(selected, opts, hash);
+      const env = completed(info, hash);
+      if (env) return { selected, env, ...extra };
       if (selected === versions[0]) {
-        const batch = completed(earlyInfo(info));
-        if (batch) fallback = { selected, env: batch, partial: true };
+        const batch = completed(earlyInfo(info), hash);
+        if (batch) fallback = { selected, env: batch, partial: true, ...extra };
       }
     } catch (e) {
       if (e.code !== 'ENOENT') opts.warn?.(e.message);
@@ -110,4 +166,4 @@ function choose(versions, opts) {
   return fallback;
 }
 
-module.exports = { acceptTransfer, prepareBatches, choose, finish, config, describe, completed };
+module.exports = { launchDigest, acceptTransfer, prepareBatches, choose, finish, config, describe, completed };
