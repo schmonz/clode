@@ -245,8 +245,9 @@ __asm__(".section .rodata\\n.balign 8\\n.Lentries:\\n"
   return { path: out, expected: `${guestHex}:${mapHex}:${trHex}` };
 }
 
+let logSeq = 0;
 function runGuest(c, mode, lib, envExtra = {}) {
-  const log = path.join(c.tmp, `lift-${mode}-${Math.random().toString(36).slice(2)}.log`);
+  const log = path.join(c.tmp, `lift-${mode}-${++logSeq}.log`);
   const env = {
     ...process.env,
     BLINK_LOG_FILENAME: log,

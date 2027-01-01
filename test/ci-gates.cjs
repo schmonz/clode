@@ -1003,6 +1003,10 @@ function loadRegistry({ repo = REPO, env = process.env } = {}) {
   const candidates = out.split('\0').filter((f) => /\.test\.c?js$/.test(f) && !/\/(?:\.|fixtures\/|node_modules\/)/.test(f) && f !== 'test/ci/guard.test.cjs')
     .filter((f) => /guard\.cjs['"]/.test(fs.readFileSync(path.join(repo, f), 'utf8')));
   const script = [
+    // Counting/listing guard registrations needs no engine, provider or before() hook (guards-population.test.cjs:203):
+    // node:test runs top-level before() as soon as it is registered, which can build shared-naude inside this
+    // 120s child and leave a dead maker behind in CLODE_TEST_RUN_TMP when the timeout kills it.
+    `const _nt = require('node:test'); for (const k of ['before', 'after', 'beforeEach', 'afterEach']) _nt[k] = () => {};`,
     `const { registered } = require(${JSON.stringify(path.join(repo, 'test', 'guard.cjs'))});`,
     'const out = []; const errors = [];',
     `for (const f of ${JSON.stringify(candidates)}) {`,
@@ -1013,7 +1017,10 @@ function loadRegistry({ repo = REPO, env = process.env } = {}) {
     'process.stdout.write(JSON.stringify({ out, errors }));',
     'process.exit(0);',
   ].join('\n');
-  const r = execFileSync(process.execPath, ['-e', script], { cwd: path.join(repo, 'test'), encoding: 'utf8', env,
+  const childEnv = { ...env };
+  for (const k of ['CLODE_TJS', 'CLODE_PROVIDER_BIN', 'CLODE_PROVIDER_RECORDED_PATH', 'CLODE_CLAUDE_BIN',
+    'CLODE_TEST_RUN_TMP', 'NODE_TEST_CONTEXT']) delete childEnv[k];
+  const r = execFileSync(process.execPath, ['-e', script], { cwd: path.join(repo, 'test'), encoding: 'utf8', env: childEnv,
     timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
   const { out: reg, errors } = JSON.parse(r);
   if (errors.length) throw new Error(`loading the gate registry failed: ${errors.join('; ')}`);
