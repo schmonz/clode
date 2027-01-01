@@ -1494,7 +1494,14 @@ runs:
                 sh scripts/build-blink.sh "$CLODE_BLINK_BUNDLE"
                 ;;
             esac
-            ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME"
+            ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME" || {
+              rc=$?
+              echo "DIAG build.sh rc=$rc; node=$(command -v node) $(node --version)"
+              echo "DIAG direct stage0 bootstrap follows"
+              node scripts/stage0.mjs bootstrap --out "$CLODE_ASSET_NAME" 2>&1 | tail -40
+              echo "DIAG direct rc=${PIPESTATUS[0]:-?}"
+              exit "$rc"
+            }
             if [ -n "${CLODE_BLINK_BUNDLE:-}" ]; then
               node scripts/ci/check-blink-bundle.cjs "$CLODE_ASSET_NAME" "$CLODE_BLINK_BUNDLE"
               # Check both amd64 guests on a manual artifacts-only rehearsal.
