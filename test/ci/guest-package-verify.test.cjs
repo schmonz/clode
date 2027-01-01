@@ -334,7 +334,7 @@ test('NetBSD resolves the requested Node major before install and checks the act
   const block = src.slice(start, end);
   function trial(catalog, actual) {
     return spawnSync('/bin/sh', ['-ec', `
-      PKGS='cmake nodejs-24.x bash'
+      PKGS='cmake nodejs-22.x bash'
       sudo() { shift; if [ "$1" = -y ]; then shift; fi; case "$1" in
         update) ;;
         avail) printf '%s\\n' "$CATALOG" ;;
@@ -345,12 +345,12 @@ test('NetBSD resolves the requested Node major before install and checks the act
       ${block}
     `], { cwd: path.resolve(__dirname, '../..'), env: { PATH: '/usr/bin:/bin', CATALOG: catalog, ACTUAL: actual }, encoding: 'utf8' });
   }
-  const catalog = 'nodejs-26.15.1  New\nnodejs-24.22.1nb1  LTS';
-  const r = trial(catalog, 'v24.22.1');
+  const catalog = 'nodejs-26.15.1  New\nnodejs-22.22.1nb1  LTS';
+  const r = trial(catalog, 'v22.22.1');
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /install cmake nodejs-24\.22\.1nb1 bash/);
+  assert.match(r.stdout, /install cmake nodejs-22\.22\.1nb1 bash/);
   assert.notEqual(trial(catalog, 'v26.15.1').status, 0);
-  assert.notEqual(trial('nodejs-26.15.1  New', 'v24.22.1').status, 0);
+  assert.notEqual(trial('nodejs-26.15.1  New', 'v22.22.1').status, 0);
 });
 
 test('the NetBSD closure probe asks pkgin to plan the same Node major without installing', UNIX_ONLY, () => {
@@ -359,10 +359,10 @@ test('the NetBSD closure probe asks pkgin to plan the same Node major without in
   const end = source.indexOf('    printf', start);
   assert.ok(start > 0 && end > start);
   const r = spawnSync('/bin/sh', ['-ec', `
-    as_root() { test "$*" = 'pkgin avail' && echo nodejs-24.24.0; }
+    as_root() { test "$*" = 'pkgin avail' && echo nodejs-22.24.0; }
     run_capture() { echo "$*"; }
     ${source.slice(start, end)}
-  `, path.resolve(__dirname, '../../scripts/ci/guest-pkg-closure.sh'), 'cmake', 'nodejs-24.x', 'bash'], { encoding: 'utf8' });
+  `, path.resolve(__dirname, '../../scripts/ci/guest-pkg-closure.sh'), 'cmake', 'nodejs-22.x', 'bash'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.strictEqual(r.stdout.trim(), 'as_root pkgin -n install cmake nodejs-24.24.0 bash');
+  assert.strictEqual(r.stdout.trim(), 'as_root pkgin -n install cmake nodejs-22.24.0 bash');
 });

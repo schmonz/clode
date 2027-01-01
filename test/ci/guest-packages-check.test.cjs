@@ -215,8 +215,8 @@ test('only the exact repaired OmniOS build alone may proceed to the compile tria
 test('NetBSD requires a catalog candidate from the selected Node major on both architectures', () => {
   const legs = m.targets().filter(t => ['netbsd-arm64', 'netbsd-amd64'].includes(t.leg.leg));
   assert.deepStrictEqual([...new Set(legs.map(t => t.leg.leg))].sort(), ['netbsd-amd64', 'netbsd-arm64']);
-  for (const { leg } of legs) assert.ok(m.splitPackages(leg).includes('nodejs-24.x'));
+  for (const { leg } of legs) assert.ok(m.splitPackages(leg).includes('nodejs-22.x'));
   const catalog = pkg => m.merge([m.parsePkgSummary('PKGNAME=' + pkg + '\n')]);
-  assert.equal(m.resolve('pkgin', catalog('nodejs-24.22.1nb1'), 'nodejs-24.x'), 'nodejs-24.x');
-  assert.equal(m.resolve('pkgin', catalog('nodejs-26.12.1'), 'nodejs-24.x'), null);
+  assert.equal(m.resolve('pkgin', catalog('nodejs-22.22.1nb1'), 'nodejs-22.x'), 'nodejs-22.x');
+  assert.equal(m.resolve('pkgin', catalog('nodejs-26.12.1'), 'nodejs-22.x'), null);
 });

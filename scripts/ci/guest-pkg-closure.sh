@@ -100,8 +100,8 @@ case "$platform" in
     #   "12 packages to install: ..." / "45M to download, 180M to install"
     for pkg do
       shift
-      if [ "$pkg" = nodejs-24.x ]; then
-        pkg=$(as_root pkgin avail | awk -f "$(dirname "$0")/pkgin-node24.awk")
+      if [ "$pkg" = nodejs-22.x ]; then
+        pkg=$(as_root pkgin avail | awk -f "$(dirname "$0")/pkgin-node22.awk")
       fi
       set -- "$@" "$pkg"
     done
