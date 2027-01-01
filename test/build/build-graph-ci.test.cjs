@@ -397,6 +397,7 @@ test('native and VM legs assemble once each from the runnable engine, retaining 
   assert.match(guest, /tjs cache hit:[^\n]*\n\s*fi[\s\S]*export CLODE_TJS="\$CLODE_TJS_OUT\/tjs"[\s\S]*?unset CLODE_BLINK_BUNDLE/);
   assert.match(guest, /netbsd-amd64\|netbsd-arm64\|openbsd-amd64\)[\s\S]*?sh scripts\/build-blink\.sh "\$CLODE_BLINK_BUNDLE"\s+;;\s+esac\s+\.\/build\.sh --only clode\.blobulate/);
   assert.match(guest, /clode\.blobulate[\s\S]*?node scripts\/ci\/check-blink-bundle\.cjs "\$CLODE_ASSET_NAME" "\$CLODE_BLINK_BUNDLE"/);
+  assert.match(guest, /netbsd-amd64\|openbsd-amd64\)\s+if .*github\.event_name == 'workflow_dispatch' && github\.ref_type == 'branch' && github\.event\.inputs\.release == 'skip'.*then\s+node scripts\/ci\/check-packaged-baude\.cjs/);
   assert.ok(guest.indexOf('--version', guest.indexOf(assemblyCommand)) > 0);
 });
 
