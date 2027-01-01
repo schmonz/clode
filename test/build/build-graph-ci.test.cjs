@@ -394,7 +394,9 @@ test('native and VM legs assemble once each from the runnable engine, retaining 
   const naming = steps.find(step => step.includes('id: name'));
   assert.ok(naming.includes('builderEnvironment') && naming.includes('epoch='));
   assert.ok(guest.includes('export SOURCE_DATE_EPOCH="${{ steps.name.outputs.epoch }}"'));
-  assert.match(guest, /tjs cache hit:[^\n]*\n\s*fi[\s\S]*export CLODE_TJS="\$CLODE_TJS_OUT\/tjs"\s+\.\/build\.sh --only clode\.blobulate/);
+  assert.match(guest, /tjs cache hit:[^\n]*\n\s*fi[\s\S]*export CLODE_TJS="\$CLODE_TJS_OUT\/tjs"[\s\S]*?unset CLODE_BLINK_BUNDLE/);
+  assert.match(guest, /netbsd-amd64\|netbsd-arm64\|openbsd-amd64\)[\s\S]*?sh scripts\/build-blink\.sh "\$CLODE_BLINK_BUNDLE"\s+;;\s+esac\s+\.\/build\.sh --only clode\.blobulate/);
+  assert.match(guest, /clode\.blobulate[\s\S]*?node scripts\/ci\/check-blink-bundle\.cjs "\$CLODE_ASSET_NAME" "\$CLODE_BLINK_BUNDLE"/);
   assert.ok(guest.indexOf('--version', guest.indexOf(assemblyCommand)) > 0);
 });
 

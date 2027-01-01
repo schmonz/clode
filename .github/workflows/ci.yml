@@ -2389,6 +2389,10 @@ jobs:
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/lift.jsonl" \
             test/runtimes/blink/lift-map.test.cjs test/runtimes/blink/lift-tool.test.cjs test/runtimes/blink/lift-checkout.test.cjs
+      - name: Verify embedded TLB helpers and automatic translation through the installed launcher
+        run: |
+          "$RUNNER_TEMP/lift/tlb/lift-tlb-audit-test"
+          node scripts/ci/check-installed-lift.cjs "$RUNNER_TEMP/lift/clode-installed" "$RUNNER_TEMP/lift/tlb" "$RUNNER_TEMP/blink"
       - name: Upload this job's gate list (judged by gates-ran-in-ci)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2

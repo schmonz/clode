@@ -1,4 +1,5 @@
 'use strict';
+// forced-win32: spawn-injected: only filesystem staging runs on Windows. All launch and cache cases require POSIX.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');

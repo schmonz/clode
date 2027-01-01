@@ -2,7 +2,12 @@
 .globl _start, L_partial, L_partial_second
 .text
 _start:
+#ifdef LIFT_MEMORY_INPUT
+  push $40
+  mov %rsp, %rdi
+#else
   mov $40, %edi
+#endif
   mov $2, %esi
   call L_partial
   mov $1, %edi
@@ -25,7 +30,11 @@ done:
   mov $60, %eax
   syscall
 L_partial:
+#ifdef LIFT_MEMORY_INPUT
+  mov (%rdi), %rax
+#else
   mov %rdi, %rax
+#endif
 L_partial_second:
   add %rsi, %rax
   ret

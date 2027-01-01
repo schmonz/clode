@@ -228,13 +228,14 @@ flowchart LR
   a18("deps/clode/*.json")
   a19("{VERSION,UPSTREAM_PIN}")
   a20("scripts/lib/evidence-inputs.cjs")
-  a21("toolchain")
-  a22("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs,bundle-inputs.json}")
-  a23("build/bundle/postject/package.json")
-  a24("build/bundle/postject/dist/{cli.js,api.js}")
+  a21("tools/lift/*.cjs")
+  a22("toolchain")
+  a23("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs,bundle-inputs.json}")
+  a24("build/bundle/postject/package.json")
+  a25("build/bundle/postject/dist/{cli.js,api.js}")
   s4[["clode.blobulate"]]
-  a25("{engine,VERSION,UPSTREAM_PIN}")
-  a26("clode-native")
+  a26("{engine,VERSION,UPSTREAM_PIN}")
+  a27("clode-native")
   a0 --> s0
   a1 --> s0
   a2 --> s0
@@ -276,14 +277,15 @@ flowchart LR
   a4 --> s3
   a5 --> s3
   a6 --> s3
-  s3 -.->|"provisions, then reads"| a21
-  s3 --> a22
+  a21 --> s3
+  s3 -.->|"provisions, then reads"| a22
   s3 --> a23
   s3 --> a24
-  a25 --> s4
-  a22 --> s4
+  s3 --> a25
+  a26 --> s4
   a23 --> s4
   a24 --> s4
+  a25 --> s4
   a14 --> s4
   a15 --> s4
   a16 --> s4
@@ -299,7 +301,8 @@ flowchart LR
   a4 --> s4
   a5 --> s4
   a6 --> s4
-  s4 --> a26
+  a21 --> s4
+  s4 --> a27
 ```
 
 ## Where each step runs, across the 42 release legs

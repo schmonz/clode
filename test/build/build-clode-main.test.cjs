@@ -21,7 +21,9 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
   const BUILD_DIR = path.join(root, 'build');
   const OUT = path.join(BUILD_DIR, 'bundle', 'naude-entry.bundle.cjs');
   try {
-    const inputs = ['scripts', 'libexec', 'VERSION', 'UPSTREAM_PIN', 'deps/clode',
+    const inputs = ['scripts', 'libexec',
+      ...fs.readdirSync(path.join(REPO, 'tools/lift')).filter(f => f.endsWith('.cjs')).map(f => 'tools/lift/' + f),
+      'VERSION', 'UPSTREAM_PIN', 'deps/clode',
       ...require('../../scripts/build/build-graph.cjs').recipeFiles().filter(p => !/^(scripts|libexec)\//.test(p))];
     for (const input of inputs) {
       fs.cpSync(path.join(REPO, input), path.join(root, input), {

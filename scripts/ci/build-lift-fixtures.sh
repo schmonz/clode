@@ -30,13 +30,22 @@ fetch clang-22 libcxx22 22.1.8-mavericks.52 d37cc3aeaf2d0b70b27cf4e207a1916c350b
   export CFLAGS="--no-default-config --target=$t -mcx16 -fPIC"
   export CXXFLAGS="$CFLAGS -nostdinc++ -isystem $prefix/libcxx22/include/$t/c++/v1 -isystem $prefix/libcxx22/include/c++/v1"
   export LDFLAGS="--ld-path=$c/ld.lld -rtlib=libgcc --unwindlib=libgcc -nostdlib++ $lib/libc++.so.1 $lib/libc++abi.so.1 -pthread -Wl,-rpath,$lib -Wl,-rpath,$prefix/llvm22/$t/lib"
-  cmake -S tools/lift -B "$root/build" -DCMAKE_BUILD_TYPE=Release \
-    -Dremill_DIR="$prefix/remill/lib/cmake/remill" -DLLVM_DIR="$prefix/llvm22/$t/lib/cmake/llvm" \
-    -DBLINK_BUILT="$BLINK_BUILT" -DLIFT_LD="$c/ld.lld"
+  configure_lift() {
+    cmake -S tools/lift -DCMAKE_BUILD_TYPE=Release \
+      -Dremill_DIR="$prefix/remill/lib/cmake/remill" -DLLVM_DIR="$prefix/llvm22/$t/lib/cmake/llvm" \
+      -DBLINK_BUILT="$BLINK_BUILT" -DLIFT_LD="$c/ld.lld" "$@"
+  }
+  configure_lift -B "$root/build"
   cmake --build "$root/build" -j2
+  configure_lift -B "$root/tlb" -DLIFT_TLB_RUNTIME=ON -DLIFT_TLB_CLANG="$c/clang"
+  cmake --build "$root/tlb" -j2 --target lift-tool lift-tlb-audit-test
 )
 node -e "require('./test/lib/blink-harness.cjs').guest('liftguest-static', process.env.LIFT_GUEST)"
 node scripts/build/build-clode-main.mjs --private-lift > "$root/bundle-path"
 bundle=$(tail -1 "$root/bundle-path")
 CLODE_MAIN_BUNDLE="$bundle/clode-main.bundle.cjs" \
   node scripts/stage0.mjs bootstrap --out "$LIFT_PRIVATE_CLODE"
+# Use the ordinary entry and the same embedded runtime as the BSD builders.
+node scripts/build/build-clode-main.mjs
+CLODE_BLINK_BUNDLE="$BLINK_BUILT" CLODE_MAIN_BUNDLE="$PWD/build/bundle/clode-main.bundle.cjs" \
+  node scripts/stage0.mjs bootstrap --out "$root/clode-installed"

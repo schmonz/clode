@@ -1,4 +1,5 @@
 'use strict';
+// forced-win32: spawn-injected: only the pure maySkipMachineCode policy and workflow text are checked. No carve is run.
 // The pin and a manual bump must still attempt a carve. Only next may
 // classify a verified machine-code artifact as inapplicable.
 const fs = require('node:fs');
