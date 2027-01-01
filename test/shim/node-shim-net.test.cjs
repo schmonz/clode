@@ -111,7 +111,9 @@ console.log(JSON.stringify({ truthy: !!(roots && roots.length > 0) }));`);
 test('net.createServer listens, echoes, and closes over both TCP and a Unix-domain socket path', (t) => {
   if (skipUnlessTjs(t)) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-net-srv-'));
-  const sockPath = path.join(dir, 'echo.sock');
+  const sockPath = process.platform === 'win32'
+    ? `\\\\.\\pipe\\clode-shim-net-${process.pid}-${path.basename(dir)}`
+    : path.join(dir, 'echo.sock');
   const f = path.join(dir, 'srv.cjs');
   fs.writeFileSync(f, `
     const net = require('net');
