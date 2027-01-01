@@ -81,7 +81,7 @@ test('an empty load cannot claim file bytes', () => {
 });
 
 test('runtime starts follow padding and cross-segment calls, excluding trailing padding',
-  { skip: !process.env.LIFT_RUNTIME }, () => {
+  { skip: !process.env.LIFT_RUNTIME && 'set LIFT_RUNTIME to the built lift-runtime' }, () => {
   const { runtime } = require('../../../tools/lift/candidates.cjs');
   assert.equal(runtime(Buffer.from('b0ccccc3', 'hex'), [{ va: 4096, off: 0, size: 4 }],
     process.env.LIFT_RUNTIME), 'rt 1000 2\nrt 1003 1\n');

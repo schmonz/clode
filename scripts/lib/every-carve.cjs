@@ -6,7 +6,7 @@
 // upstream-drift.yml runs it daily for `next`).
 const { bunAntMembers, unaccountedBunAnt } = require('../../libexec/inspect-claude-bundle.cjs');
 
-// results: [{ platform, text } | { platform, error }] -> { ok, lines, unaccounted }
+// results: [{ platform, text } | { platform, kind: 'machine-code' } | { platform, error }] -> { ok, lines, unaccounted }
 // A platform that could not be measured is NOT clean: it is reported, and fails the verdict, because "nothing found"
 // from a download that never happened is the green this exists to remove.
 function everyCarveVerdict(results, provided) {
@@ -16,6 +16,7 @@ function everyCarveVerdict(results, provided) {
   if (!ok) lines.push('no platform measured (an empty manifest?)');
   for (const r of results) {
     if (r.error) { ok = false; lines.push(`${r.platform}: NOT MEASURED: ${r.error}`); continue; }
+    if (r.kind === 'machine-code') { lines.push(`${r.platform}: SKIP JS carve (machine-code upstream)`); continue; }
     const members = bunAntMembers(r.text);
     const missing = unaccountedBunAnt(members, provided);
     if (missing.length) { ok = false; unaccounted[r.platform] = missing; }

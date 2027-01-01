@@ -320,6 +320,23 @@ export async function runAll({ log = console.log } = {}) {
   return { findings, unchecked, none, failed, code: report({ findings, unchecked, none, failed }, log) };
 }
 
+// OmniOS/omnios-extra dce0be82 added libuv ae3860b7 in DASHREV=1.
+// Only this exact build can proceed to a mandatory cold compile in the drift
+// workflow. The normal catalog checker and both held build legs stay unchanged.
+export function omniosTrial({ code, findings }) {
+  if (code !== 1) return null;
+  const issues = findings.filter((f) => f.status !== 'ok');
+  const [f] = issues;
+  const candidate = '1.53.0,5.11-151058.1:20261229T211536Z';
+  if (issues.length !== 1 || f.status !== 'hold-due' || f.leg !== 'omnios-amd64'
+      || f.tiers.join() !== 'ci' || f.name !== 'ooce/library/libuv@1.51.0'
+      || f.newer.length !== 1 || f.newer[0] !== candidate) return null;
+  const leg = legsFor('ci').find((l) => l.leg === f.leg);
+  if (leg['guest-version'] !== 'r151058' || !splitPackages(leg).includes(f.name)) return null;
+  const pkg = 'ooce/library/libuv@' + candidate;
+  return { version: leg['guest-version'], packages: leg['guest-packages'].replace(f.name, pkg), pkg };
+}
+
 // Prints the sweep and returns its exit code.
 export function report({ findings, unchecked, none, failed }, log = console.log) {
   const by = new Map();

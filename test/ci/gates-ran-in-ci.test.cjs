@@ -729,7 +729,8 @@ test('the BSD Blink jobs use the CI images, prebuilt Linux fixtures and only upl
   }
   assert.match(block, /assert\.equal\(guestArch, 'x64'\)/);
   assert.match(block, /assert\.equal\(guestPlatform, /);
-  assert.strictEqual(block.match(/sh scripts\/build-blink\.sh/g)?.length, 1);
+  assert.strictEqual(block.match(/sh scripts\/build-blink\.sh/g)?.length, 2);
+  assert.ok(block.includes('BLINK_DONTNEED_KEEPS=1 sh scripts/build-blink.sh "$BLINK_BUILT_DONTNEED_KEEPS"'));
   assert.match(block, /name: gates-ran-\$\{\{ matrix.platform \}\}-x64-blink/);
   assert.match(block, /path: build\/bsd-gates\/\*\.jsonl/);
   assert.strictEqual(block.match(/actions\/upload-artifact@/g)?.length, 1);
@@ -744,11 +745,13 @@ test('both BSDs must run the native tools under Blink and OpenBSD must also obse
   const host = 'patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)';
   const real = 'runningProcs with the real ps and fstat sees a copy of sleep started as ./name and by bare name';
   const prune = 'prune-unpack-cache: an old baude run by ./name, bare name or symlink keeps its file and payload (real scan)';
-  const blinkRows = ['blink-builds-and-runs', host].map((name) => rec(name, { file: blink }));
+  const direct = 'patches 0036, 0038: direct memory maps, faults and execs as Linux does';
+  const forced = 'patches 0037, 0039: the forced DONTNEED path restores private pages';
+  const blinkRows = ['blink-builds-and-runs', host, forced, direct].map((name) => rec(name, { file: blink }));
   const launchRows = [real, prune].map((name) => rec(name, { file: launch }));
   const on = (platform, rows) => rows.map((r) => ({ ...r, platform, arch: 'x64' }));
   const linux = ['linux-x64-blink', on('linux', [...blinkRows, ...launchRows])];
-  const good = new Map([linux, [net, on('netbsd', blinkRows)], [open, on('openbsd', [...blinkRows, ...launchRows])]]);
+  const good = new Map([linux, [net, on('netbsd', blinkRows.map((r) => r.name === direct ? { ...r, skip: 'fixed map unavailable' } : r))], [open, on('openbsd', [...blinkRows, ...launchRows])]]);
   const judge = (records, result = 'success') => G.checkRan({ manifest, records,
     needs: { 'bsd-x64-blink': { result } } }).findings;
   const onlyLinux = judge(new Map([linux]));
@@ -758,6 +761,7 @@ test('both BSDs must run the native tools under Blink and OpenBSD must also obse
   // of the critical names above. Linux alone runs patch 0003.
   const suite = G.JOBS.find((j) => j.id === 'test-ubuntu-latest');
   const inventory = new Map(good).set(suite.id, [
+    rec('patch 0043: the guest sees denormals though the host process started with them flushed to zero', { file: blink }),
     rec('eventfd2-works', { file: blink }),
     rec('patch 0003: a shared mapping larger than vm.max_map_count pages works under -m', { file: blink }),
     rec('runningProcs on OpenBSD: a failing fstat fails the prune closed', { file: launch }),
@@ -777,6 +781,7 @@ test('both BSDs must run the native tools under Blink and OpenBSD must also obse
     for (const row of rows) {
       const others = rows.filter((r) => r !== row);
       assert.ok(judge(replace(others)).some((f) => f.includes(row.name)), row.name);
+      if (id === net && row.name === direct) continue;
       for (const change of [{ platform: 'linux' }, { platform: id === open ? 'netbsd' : 'openbsd' },
         { arch: 'arm64' }, { platform: undefined, arch: undefined }, { skip: 'wrong host' },
         { type: 'test:fail' }, { type: 'test:start' }, { todo: '' }]) {
@@ -785,6 +790,22 @@ test('both BSDs must run the native tools under Blink and OpenBSD must also obse
         assert.match(gaps(bad).join('\n'), /bsd-host-only/);
       }
     }
+  }
+});
+
+test('the Linux translator job must use the current engine and report every lift test', () => {
+  const id = 'linux-x64-lift';
+  const suite = G.JOBS.find((j) => j.id === 'test-ubuntu-latest');
+  const job = G.JOBS.find((j) => j.id === id);
+  assert.strictEqual(job.engine, 'linux-x64-musl');
+  const manifest = { ...G.MANIFEST, jobs: [suite, job], placed: {}, exempt: {} };
+  const rows = ['map', 'tool', 'checkout'].map((name) => rec(name, { file: `test/runtimes/blink/lift-${name}.test.cjs` }));
+  const judge = (actual) => G.checkRan({ manifest, records: new Map([[suite.id, rows], [id, actual]]) }).findings;
+  assert.deepStrictEqual(judge(rows), []);
+  for (const row of rows) {
+    const others = rows.filter((r) => r !== row);
+    assert.ok(judge(others).some((f) => f.includes(row.file)));
+    assert.ok(judge([...others, { ...row, skip: 'missing tool' }]).some((f) => f.includes(row.file)));
   }
 });
 

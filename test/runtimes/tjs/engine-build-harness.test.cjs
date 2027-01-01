@@ -8,7 +8,7 @@
 // test/lib/engine-build-harness.cjs is now the one copy, and this file is what proves the
 // pieces of it that a real engine build is too slow to exercise on every push.
 const { test } = require('node:test');
-const { defineGuard, checkGate, checkControl, OK } = require('../../guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -154,12 +154,7 @@ const copyFlags = defineGuard({
   control: () => ({ src: 'function copyCheckout() { return process.platform; } function findBuildDir() {}' }),
 });
 
-test('copyCheckout names no platform: the fast-copy flags are TRIED, not selected', () => {
-  const control = checkControl(copyFlags);
-  assert.strictEqual(control.verdict, OK, control.message);
-  const gate = checkGate(copyFlags);
-  assert.strictEqual(gate.verdict, OK, gate.message);
-});
+guardTests(copyFlags);
 
 // ---- findBuildDir / listObjects ----------------------------------------------------
 

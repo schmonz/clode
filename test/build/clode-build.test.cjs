@@ -324,7 +324,7 @@ test('--help documents clode build from the table — and bootstrap only where i
 // codesignAdHoc: ad-hoc sign a Mach-O template; on old macOS (Mavericks) whose
 // codesign_allocate cannot sign a fat binary's arm64 slice ("unknown load
 // command 5"), thin to the host arch and retry. Modern hosts sign the fat binary
-// unchanged (universal output preserved). Injected spawnSync drives each path.
+// unchanged (universal output preserved). Injected runTool drives each path.
 function scriptSpawn(handler) {
   const calls = [];
   const fn = (cmd, args, _o) => { calls.push([cmd, ...(args || [])].join(' ')); return handler(cmd, args || [], calls); };
@@ -332,21 +332,21 @@ function scriptSpawn(handler) {
   return fn;
 }
 
-test('codesignAdHoc: non-darwin is a no-op (no spawn at all)', () => {
+test('codesignAdHoc: non-darwin is a no-op (no spawn at all)', async () => {
   const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn(() => { throw new Error('should not spawn'); });
-  assert.deepStrictEqual(codesignAdHoc('/t', { platform: 'linux', spawnSync: sp }), { ok: true });
+  assert.deepStrictEqual(await codesignAdHoc('/t', { platform: 'linux', runTool: sp }), { ok: true });
   assert.strictEqual(sp.calls.length, 0);
 });
 
-test('codesignAdHoc: one-shot when codesign succeeds (no lipo, universal preserved)', () => {
+test('codesignAdHoc: one-shot when codesign succeeds (no lipo, universal preserved)', async () => {
   const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn((cmd) => (cmd === 'codesign' ? { status: 0 } : { status: 1 }));
-  assert.deepStrictEqual(codesignAdHoc('/t', { platform: 'darwin', arch: 'arm64', spawnSync: sp }), { ok: true });
+  assert.deepStrictEqual(await codesignAdHoc('/t', { platform: 'darwin', arch: 'arm64', runTool: sp }), { ok: true });
   assert.deepStrictEqual(sp.calls, ['codesign -s - --force /t']);
 });
 
-test('codesignAdHoc: fat-template sign failure thins IN PLACE to host arch and retries (Mavericks)', () => {
+test('codesignAdHoc: fat-template sign failure thins IN PLACE to host arch and retries (Mavericks)', async () => {
   const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   let signs = 0;
   const sp = scriptSpawn((cmd) => {
@@ -355,7 +355,7 @@ test('codesignAdHoc: fat-template sign failure thins IN PLACE to host arch and r
     return { status: 1 };
   });
   const logged = [];
-  const r = codesignAdHoc('/tmp/template-tjs', { platform: 'darwin', arch: 'x64', spawnSync: sp, log: (m) => logged.push(m) });
+  const r = await codesignAdHoc('/tmp/template-tjs', { platform: 'darwin', arch: 'x64', runTool: sp, log: (m) => logged.push(m) });
   assert.deepStrictEqual(r, { ok: true });
   assert.strictEqual(signs, 2);
   // in-place thin: -output == input, no `-archs` probe (old lipo lacks it)
@@ -364,7 +364,7 @@ test('codesignAdHoc: fat-template sign failure thins IN PLACE to host arch and r
   assert.ok(logged.some((m) => /thinned fat template to x86_64/.test(m)), logged.join('\n'));
 });
 
-test('codesignAdHoc: sign fails and thin fails (single-arch / no host slice) — stays failed, no false success', () => {
+test('codesignAdHoc: sign fails and thin fails (single-arch / no host slice) — stays failed, no false success', async () => {
   const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
   let signs = 0;
   const sp = scriptSpawn((cmd) => {
@@ -372,19 +372,19 @@ test('codesignAdHoc: sign fails and thin fails (single-arch / no host slice) —
     if (cmd === 'lipo') return { status: 1, stderr: 'must be a fat file' }; // already thin / missing slice
     return { status: 1 };
   });
-  const r = codesignAdHoc('/t', { platform: 'darwin', arch: 'x64', spawnSync: sp });
+  const r = await codesignAdHoc('/t', { platform: 'darwin', arch: 'x64', runTool: sp });
   assert.strictEqual(r.ok, false);
   assert.match(r.error, /boom/);
   assert.strictEqual(signs, 1); // no second sign after the failed thin
   assert.ok(sp.calls.some((c) => /-thin x86_64/.test(c)), 'attempts the thin directly');
 });
 
-test('codesignAdHoc: no codesign on the box (pre-10.5 Darwin/Tiger) is a no-op success', () => {
+test('codesignAdHoc: no codesign on the box (pre-10.5 Darwin/Tiger) is a no-op success', async () => {
   const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
-  // spawnSync of a missing binary: ENOENT error, null status, no stderr.
+  // runTool of a missing binary: ENOENT error, null status, no stderr.
   const sp = scriptSpawn(() => ({ error: { code: 'ENOENT' }, status: null }));
   const logged = [];
-  const r = codesignAdHoc('/t', { platform: 'darwin', arch: 'ppc', spawnSync: sp, log: (m) => logged.push(m) });
+  const r = await codesignAdHoc('/t', { platform: 'darwin', arch: 'ppc', runTool: sp, log: (m) => logged.push(m) });
   assert.deepStrictEqual(r, { ok: true }, 'codesign-absent must not fail the build');
   assert.deepStrictEqual(sp.calls, ['codesign -s - --force /t'], 'one attempt, no lipo (thin path never reached)');
   assert.ok(logged.some((m) => /no codesign/.test(m)), logged.join('\n'));
@@ -393,30 +393,46 @@ test('codesignAdHoc: no codesign on the box (pre-10.5 Darwin/Tiger) is a no-op s
 // thinToHostSlice: quaude is built to run where it is built, so its (possibly
 // universal) template is thinned to the host slice — a lean single-arch quaude,
 // not a 4-arch one. The BUILDER (bootstrap) is exempt (must stay fat to run on any
-// Mac). Injected spawnSync drives each path.
-test('thinToHostSlice: fat template thins in place to the host slice (x64 -> x86_64)', () => {
+// Mac). Injected runTool drives each path.
+test('thinToHostSlice: fat template thins in place to the host slice (x64 -> x86_64)', async () => {
   const { thinToHostSlice } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn(() => ({ status: 0 })); // fat + has the slice -> thin succeeds
-  const r = thinToHostSlice('/tmp/tjs', { arch: 'x64', spawnSync: sp });
+  const r = await thinToHostSlice('/tmp/tjs', { arch: 'x64', runTool: sp });
   assert.deepStrictEqual(r, { thinned: true, slice: 'x86_64' });
   assert.deepStrictEqual(sp.calls, ['lipo /tmp/tjs -thin x86_64 -output /tmp/tjs']);
   assert.ok(!sp.calls.some((c) => /-archs/.test(c)), 'old lipo has no -archs flag');
 });
 
-test('thinToHostSlice: arm64 maps straight through (no x86_64 rename)', () => {
+test('thinToHostSlice: arm64 maps straight through (no x86_64 rename)', async () => {
   const { thinToHostSlice } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn(() => ({ status: 0 }));
-  const r = thinToHostSlice('/tmp/tjs', { arch: 'arm64', spawnSync: sp });
+  const r = await thinToHostSlice('/tmp/tjs', { arch: 'arm64', runTool: sp });
   assert.deepStrictEqual(r, { thinned: true, slice: 'arm64' });
   assert.deepStrictEqual(sp.calls, ['lipo /tmp/tjs -thin arm64 -output /tmp/tjs']);
 });
 
-test('thinToHostSlice: already-thin template is a harmless no-op (thinned:false)', () => {
+test('thinToHostSlice: already-thin template is a harmless no-op (thinned:false)', async () => {
   const { thinToHostSlice } = require('../../libexec/clode-build.cjs');
   const sp = scriptSpawn(() => ({ status: 1, stderr: 'must be a fat file' }));
-  const r = thinToHostSlice('/tmp/tjs', { arch: 'arm64', spawnSync: sp });
+  const r = await thinToHostSlice('/tmp/tjs', { arch: 'arm64', runTool: sp });
   assert.strictEqual(r.thinned, false);
   assert.strictEqual(r.slice, 'arm64');
+});
+
+test('codesignAdHoc waits for a delayed signer while the event loop advances', async () => {
+  const { codesignAdHoc } = require('../../libexec/clode-build.cjs');
+  const calls = [];
+  const result = await codesignAdHoc('/t', {
+    platform: 'darwin',
+    runTool: async (cmd) => {
+      calls.push(cmd);
+      await new Promise((resolve) => setImmediate(resolve));
+      calls.push('finished');
+      return { status: 0 };
+    },
+  });
+  assert.deepStrictEqual(calls, ['codesign', 'finished']);
+  assert.deepStrictEqual(result, { ok: true });
 });
 
 // The build's failure messages are read by someone who was not watching. "exit 0"

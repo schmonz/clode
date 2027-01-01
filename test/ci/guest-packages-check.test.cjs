@@ -198,3 +198,16 @@ test('omnios installs the held libuv BEFORE cmake: a cmake installed first bring
   }
   assert.ok(!m.targets().some((t) => t.leg['guest-platform'] !== 'omnios' && /@/.test(t.leg['guest-packages'] || '')), 'only this leg');
 });
+
+test('only the exact repaired OmniOS build alone may proceed to the compile trial', () => {
+  const fixed = '1.53.0,5.11-151058.1:20261229T211536Z';
+  const findings = checkHeld(omniosCatalog('1.51.0', fixed));
+  const [due] = findings;
+  const trial = m.omniosTrial({ code: 1, findings });
+  assert.strictEqual(trial.pkg, 'ooce/library/libuv@' + fixed);
+  assert.ok(trial.packages.includes(trial.pkg + ' ooce/developer/cmake'));
+  assert.strictEqual(m.omniosTrial({ code: 2, findings }), null);
+  assert.strictEqual(m.omniosTrial({ code: 1, findings: [...findings, { status: 'missing' }] }), null);
+  for (const change of [{ newer: [fixed, '1.54.0'] }, { newer: [fixed + '1'] }, { tiers: ['release'] }])
+    assert.strictEqual(m.omniosTrial({ code: 1, findings: [{ ...due, ...change }] }), null);
+});

@@ -2285,7 +2285,7 @@ jobs:
     if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
     # The full soak has a 220-minute file watchdog. Reserve another 40 minutes for
-    # setup and four builds, 60 for the other serial tests and 10 for the report.
+    # setup and five builds, 60 for the other serial tests and 10 for the report.
     timeout-minutes: 330
     defaults:
       run:
@@ -2306,6 +2306,7 @@ jobs:
           sh scripts/build-blink.sh "$RUNNER_TEMP/blink"
           BLINK_JIT_MEMORY_SIZE=8126464 sh scripts/build-blink.sh "$RUNNER_TEMP/quarter"
           BLINK_JIT_MEMORY_SIZE=4294967296 sh scripts/build-blink.sh "$RUNNER_TEMP/hugejit"
+          BLINK_DONTNEED_KEEPS=1 sh scripts/build-blink.sh "$RUNNER_TEMP/keeps"
           BLINK_EVENTFD_EMULATED=1 sh scripts/build-blink.sh "$RUNNER_TEMP/eventfd"
       - name: Unpack tests including cache ownership and execution without procfs
         env:
@@ -2330,6 +2331,7 @@ jobs:
           BLINK_BUILT: ${{ runner.temp }}/blink
           BLINK_BUILT_QUARTER: ${{ runner.temp }}/quarter
           BLINK_BUILT_HUGEJIT: ${{ runner.temp }}/hugejit
+          BLINK_BUILT_DONTNEED_KEEPS: ${{ runner.temp }}/keeps
           BLINK_BUILT_EVENTFD_EMU: ${{ runner.temp }}/eventfd
           CLODE_GATES_REPORT: ${{ runner.temp }}/gates
         run: |
@@ -2340,6 +2342,58 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: gates-ran-linux-x64-blink
+          path: ${{ runner.temp }}/gates/*.jsonl
+          if-no-files-found: warn
+          overwrite: true
+
+  # The private builder needs this run's engine API. Keep the ordinary Blink
+  # and BSD jobs independent of the engine matrix.
+  linux-x64-lift:
+    needs: [changes, tjs]
+    if: needs.changes.outputs.code != 'false' && !cancelled()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: tjs-linux-x64-musl
+          path: ${{ runner.temp }}/tjs
+      - name: Build the private translator and exercise checkout, runtime and generated code
+        env:
+          CLODE_TJS: ${{ runner.temp }}/tjs/tjs
+          BLINK_BUILT: ${{ runner.temp }}/blink
+          LIFT_CHECKOUT_BUILD: ${{ runner.temp }}/lift/build
+          LIFT_TOOL: ${{ runner.temp }}/lift/build/lift-tool
+          LIFT_RUNTIME: ${{ runner.temp }}/lift/build/lift-runtime
+          LIFT_PRIVATE_CLODE: ${{ runner.temp }}/lift/clode
+          LIFT_GUEST: ${{ runner.temp }}/lift/guest
+          LIFT_EXPORT: ${{ runner.temp }}/lift/export
+          LIFT_BUNDLE: ${{ runner.temp }}/lift/export/linux-x64
+        run: |
+          mkdir -p "$RUNNER_TEMP/gates"
+          chmod +x "$CLODE_TJS"
+          sh scripts/build-blink.sh "$BLINK_BUILT"
+          npm ci --prefix deps/claude
+          npm ci --prefix deps/clode
+          sh scripts/ci/build-lift-fixtures.sh "$RUNNER_TEMP/lift"
+          node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/lift.jsonl" \
+            test/runtimes/blink/lift-map.test.cjs test/runtimes/blink/lift-tool.test.cjs test/runtimes/blink/lift-checkout.test.cjs
+      - name: Upload this job's gate list (judged by gates-ran-in-ci)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gates-ran-linux-x64-lift
           path: ${{ runner.temp }}/gates/*.jsonl
           if-no-files-found: warn
           overwrite: true
@@ -2412,6 +2466,8 @@ jobs:
               test -x /usr/pkg/bin/node
             fi
             sh scripts/build-blink.sh "$BLINK_BUILT"
+            export BLINK_BUILT_DONTNEED_KEEPS="$TMPDIR/keeps"
+            BLINK_DONTNEED_KEEPS=1 sh scripts/build-blink.sh "$BLINK_BUILT_DONTNEED_KEEPS"
             node --require ./test/file-watchdog-preload.cjs --test \
               --test-skip-pattern="$(cat build/bsd-blink-exclude)" \
               --test-reporter=spec --test-reporter-destination=stdout \
@@ -2440,7 +2496,7 @@ jobs:
   # reason test/skip-classes.cjs registers, held to a date. A job that was cancelled or never got a runner may have run
   # them: then the check says it cannot judge, which is red too, and names the job to re-run.
   gates-ran-in-ci:
-    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, linux-x64-blink, bsd-x64-blink, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
+    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, linux-x64-blink, linux-x64-lift, bsd-x64-blink, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45

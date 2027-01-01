@@ -238,7 +238,7 @@ test('generateBlob resolves a relative node path before changing the child cwd',
 });
 
 test('bare blob generator uses caller-relative and empty POSIX PATH entries', {
-  skip: process.platform === 'win32',
+  skip: process.platform === 'win32' && 'requires POSIX PATH delimiters and executable scripts',
 }, t => {
   const { execFileSync } = require('node:child_process');
   const { pathToFileURL } = require('node:url');

@@ -68,6 +68,7 @@ const JOBS = [
   { id: 'native-builder-oracle', workflow: CI, job: 'native-builder-oracle', engine: 'linux-x64-musl' },
   { id: 'linux-x64-pty', workflow: CI, job: 'linux-x64-pty', engine: 'linux-x64-musl' },
   { id: 'linux-x64-blink', workflow: CI, job: 'linux-x64-blink', allSuiteNames: true },
+  { id: 'linux-x64-lift', workflow: CI, job: 'linux-x64-lift', engine: 'linux-x64-musl', allSuiteNames: true },
   ...BSD_JOBS,
   { id: 'windows-amd64-tests', workflow: CI, job: 'windows-amd64-tests', engine: 'windows-amd64' },
   { id: 'windows-arm64-tests', workflow: CI, job: 'windows-arm64-tests', engine: 'windows-arm64' },
@@ -179,6 +180,8 @@ const PLACED = {
   'cosmo-libuv-coverage': { jobs: ['test-ubuntu-latest'],
     why: 'suite.yml fetches the vendor checkout on Linux only: "no vendor checkout at ...tjs-vendor\\\\txiki.js"' },
   // It judges the packages a source phase left in the vendor checkout (2026-12-27).
+  'txiki-esbuild-pin': { jobs: ['test-ubuntu-latest'],
+    why: 'suite.yml provisions the platform-independent txiki.js pnpm-lock.yaml only in the Ubuntu source phase' },
   'bundle-inputs-as-pinned': { jobs: ['test-ubuntu-latest'],
     why: 'suite.yml fetches the vendor checkout on Linux only: "no vendor checkout at ...tjs-vendor/txiki.js"' },
 };
@@ -203,10 +206,11 @@ const EXEMPT = {
 // job's host and must stay red everywhere else. (NetBSD's native tests, which skipped in the emulated netbsd-arm64-cells
 // job, now skip only in the local VM run, judged by test/build-gates/tool-coverage-gates.test.cjs: USER RULING 2026-11-21.)
 // ==========================================================================
-// The BSD guests run the default build. Linux alone has vm.max_map_count and the
+// All three hosts build default and forced DONTNEED. Linux alone has vm.max_map_count and the
 // LD_PRELOAD shim, and builds the three additional configurations. Send the same
 // selector to the guests and apply it to the suite's inventory here.
 const BSD_BLINK_EXCLUDE = new RegExp('^(' + [
+  'patch 0043: the guest sees denormals though the host process started with them flushed to zero',
   'patch 0003: a shared mapping larger than vm.max_map_count pages works under -m',
   'patch 0031: a host field that does not fit whole, or is empty, is left out with its separator; a failed uname gives the old release',
   'patch 0024: a build with the eventfd emulation forced on passes the eventfd and epoll fixtures',
@@ -215,14 +219,25 @@ const BSD_BLINK_EXCLUDE = new RegExp('^(' + [
   "a JIT that gets no memory within reach of Blink's code says so once and runs the guest as -j does (patch 0025)",
 ].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$');
 const OPENBSD_FSTAT = /^runningProcs (on OpenBSD: |with the real ps and fstat )|^prune-unpack-cache: an old baude run by /;
+const DIRECT_MAP = 'patches 0036, 0038: direct memory maps, faults and execs as Linux does';
+const FORCED_DONTNEED = 'patches 0037, 0039: the forced DONTNEED path restores private pages';
 const HOST_TOOLS = 'patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)';
 const FILES = {
-  // The suite registers these offline. Linux runs every one online, including the three special
+  // The suite registers these offline. Linux runs every one online, including the four special
   // Blink builds and the unpack tests that need chroot. The existing BSD-only probe stays on BSD.
   'test/runtimes/blink/blink-build.test.cjs': {
     jobs: ['linux-x64-blink', ...BSD_JOBS.map((j) => j.id)],
-    jobSkips: { 'linux-x64-blink': { [HOST_TOOLS]: 'requires a BSD kernel and its native tools' } },
-    required: Object.fromEntries(BSD_JOBS.map((j) => [j.id, ['blink-builds-and-runs', HOST_TOOLS]])),
+    jobSkips: {
+      'linux-x64-blink': { [HOST_TOOLS]: 'requires a BSD kernel and its native tools' },
+      'netbsd-x64-blink': {
+        [DIRECT_MAP]:
+          'NetBSD amd64 cannot place the fixed direct map. Linux and OpenBSD must run this test.',
+      },
+    },
+    required: {
+      'netbsd-x64-blink': ['blink-builds-and-runs', HOST_TOOLS, FORCED_DONTNEED],
+      'openbsd-x64-blink': ['blink-builds-and-runs', HOST_TOOLS, FORCED_DONTNEED, DIRECT_MAP],
+    },
     select: (name) => !BSD_BLINK_EXCLUDE.test(name),
   },
   'test/launcher/clode-launch.test.cjs': {
@@ -233,6 +248,9 @@ const FILES = {
     ] },
     select: (name) => OPENBSD_FSTAT.test(name),
   },
+  'test/runtimes/blink/lift-map.test.cjs': { jobs: ['linux-x64-lift'] },
+  'test/runtimes/blink/lift-tool.test.cjs': { jobs: ['linux-x64-lift'] },
+  'test/runtimes/blink/lift-checkout.test.cjs': { jobs: ['linux-x64-lift'] },
   'test/runtimes/blink/baude-unpack.test.cjs': { jobs: ['linux-x64-blink'] },
   'test/runtimes/blink/baude-soak.online.test.cjs': { jobs: ['linux-x64-blink'], required: { 'linux-x64-blink': ['baude-soak-p-hello'] } },
   'test/runtimes/blink/blink-claude.online.test.cjs': { jobs: ['linux-x64-blink'], required: {

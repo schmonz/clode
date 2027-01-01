@@ -748,6 +748,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/ci/fidelity-matrix-record.mjs',  // ADDED 2026-12-26: the rigs' matrix recorder ships the tree only through the checked tarball (born controlled by evidence-tarball-gates)
     'scripts/gen/gen-rg-regex-data.cjs',
     'scripts/gen/gen-rg-types.cjs',
+    'scripts/ci/every-carve.mjs',  // every-carve-format-policy keeps the pin strict and next format-aware
     'scripts/ci/guest-packages-check.mjs',  // ADDED 2026-11-24: the guest-package catalog check (a missing guest package fails before a VM boots; new gate, born controlled)
     'scripts/gen/gen-unicode-data.cjs',  // ADDED 2026-11-22: the table-version check (chooseIntl; new gate, born controlled by unicode-intl-gates)
     'scripts/lib/native-intl.cjs',  // ADDED 2026-11-22: which Intl may judge uax29 (intlVerdict; new gate, born controlled by unicode-intl-gates)

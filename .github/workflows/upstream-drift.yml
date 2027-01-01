@@ -106,6 +106,12 @@ jobs:
           # "nothing changed", and this job's only product is a trustworthy answer.
           if [ -z "$PROV" ]; then echo "ERROR: no Bun provider found under @anthropic-ai/claude-code" >&2; exit 1; fi
           echo "provider: $PROV"
+          # Publish a provider to the other JS probes only when it carries source.
+          KIND="$(node scripts/ci/drift-format.cjs "$PROV")"
+          if [ "$KIND" = machine-code ]; then
+            echo "anchors: SKIP JS checks for $VER (machine-code upstream)" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           echo "provider=$PROV" >> "$GITHUB_OUTPUT"
           echo "$VER" > "$RUNNER_TEMP/upstream-version"
           node scripts/ci/upstream-drift-check.mjs "$PROV" "$VER"
@@ -252,21 +258,32 @@ jobs:
       - name: Install the `next` Claude Code (a failure here is a skip, not a verdict)
         id: upstream
         run: |
-          set -uo pipefail
+          set -euo pipefail
           # no-record: carve-probe carves the bytes and never runs a native (test/build-gates/record-provider-gates.test.cjs)
           if ! npm i -g @anthropic-ai/claude-code@next 2>&1 | tail -3; then
             echo "carve-probe: could not install upstream — this run measures nothing" >&2
+            exit 0
           fi
           echo "version=$(npm view @anthropic-ai/claude-code@next version 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
-          echo "provider=$(node scripts/probe/find-provider.mjs 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+          PROV="$(node scripts/probe/find-provider.mjs 2>/dev/null || true)"
+          echo "provider=$PROV" >> "$GITHUB_OUTPUT"
+          if [ -n "$PROV" ]; then
+            KIND="$(node scripts/ci/drift-format.cjs "$PROV")"
+            echo "kind=$KIND" >> "$GITHUB_OUTPUT"
+            if [ "$KIND" = machine-code ]; then
+              echo "carve-probe: SKIP next (machine-code upstream)" | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
       # A PUBLISHED ENGINE SLICE, not a build. One range request out of the templates
       # pack; scripts/build/bootstrap-engine.sh verifies the sha256 from the committed manifest
       # AND makes the candidate print engine-api-floor's token before handing it over, so
       # a stale slice is refused here rather than mis-read downstream as a carve failure.
       - name: Resolve a tjs engine (a failure here is a skip, not a verdict)
         id: engine
+        if: steps.upstream.outputs.kind != 'machine-code'
         run: echo "tjs=$(scripts/build/bootstrap-engine.sh || true)" >> "$GITHUB_OUTPUT"
       - name: Carve, merge and compile it — and compare against the recorded outcome
+        if: steps.upstream.outputs.kind != 'machine-code'
         run: |
           node scripts/probe/carve-probe.mjs \
             --provider "${{ steps.upstream.outputs.provider }}" \
@@ -301,7 +318,7 @@ jobs:
         run: node scripts/ci/every-carve.mjs --version pin --cache "$RUNNER_TEMP/upstream-carves"
       - name: "`next`, every platform"
         if: success() || failure()
-        run: node scripts/ci/every-carve.mjs --version "$(npm view @anthropic-ai/claude-code@next version)" --cache "$RUNNER_TEMP/upstream-carves"
+        run: node scripts/ci/every-carve.mjs --version "$(npm view @anthropic-ai/claude-code@next version)" --skip-machine-code --cache "$RUNNER_TEMP/upstream-carves"
 
   # THE SECOND DAILY QUESTION: does a quaude built from the PINNED bundle still BOOT?
   #
@@ -379,7 +396,7 @@ jobs:
   # install step if it also names the package), before the next push runs a 15-minute VM to find out.
   guest-packages:
     runs-on: ubuntu-latest
-    timeout-minutes: 20   # backstop; see ci.yml's PER-JOB timeout-minutes note
+    timeout-minutes: 50   # 20 for the catalogs plus the OmniOS leg’s 30-minute bound
     defaults:
       run:
         shell: bash
@@ -391,4 +408,42 @@ jobs:
       # The runner's own `xz` decodes DragonFly's packagesite.pkg (node has no xz); without it
       # that leg reports UNCHECKED, loudly.
       - name: Every guest-packages name resolves in its guest's live catalog
-        run: node scripts/ci/guest-packages-check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+        id: catalog
+        run: |
+          node --input-type=module <<'JS' | tee -a "$GITHUB_STEP_SUMMARY"
+          import { runAll, omniosTrial } from './scripts/ci/guest-packages-check.mjs';
+          import { appendFileSync } from 'node:fs';
+          const sweep = await runAll();
+          const trial = omniosTrial(sweep);
+          if (!trial) process.exitCode = sweep.code;
+          else {
+            console.log('A cold OmniOS engine compile must pass with ' + trial.pkg);
+            appendFileSync(process.env.GITHUB_OUTPUT, 'trial=' + JSON.stringify(trial) + '\n');
+          }
+          JS
+      - name: Prepare the same sources and guest engine as the OmniOS leg
+        if: steps.catalog.outputs.trial != ''
+        run: |
+          CLODE_TJS_VENDOR="$PWD/.matrix/tjs-vendor" ./build.sh --only engine.source
+          CLODE_CACHE="$PWD/.matrix/bootstrap-cache" CLODE_BOOTSTRAP_TARGET=omnios-amd64 scripts/build/bootstrap-engine.sh
+      - name: Compile from scratch with the repaired libuv before reconsidering the hold
+        if: steps.catalog.outputs.trial != ''
+        timeout-minutes: 30
+        uses: ./.github/actions/guest
+        with:
+          platform: omnios
+          version: ${{ fromJSON(steps.catalog.outputs.trial).version }}
+          packages: ${{ fromJSON(steps.catalog.outputs.trial).packages }}
+          script: |
+            pkg list -Hv '${{ fromJSON(steps.catalog.outputs.trial).pkg }}'
+            export CLODE_BUILD_SCRATCH="$HOME/clode-scratch" TMPDIR="$HOME/clode-scratch/tmp"
+            mkdir -p "$TMPDIR"
+            export CLODE_TJS_VENDOR="$PWD/.matrix/tjs-vendor" CLODE_TJS_OUT="$PWD/.matrix/tjs-out"
+            export CLODE_CACHE="$PWD/.matrix/bootstrap-cache" CLODE_BOOTSTRAP_HOST_TARGET=omnios-amd64
+            export CLODE_TJS_WASM=off CLODE_TJS_MIMALLOC=off CLODE_TJS_FFI=off CLODE_TIMEOUT_SCALE=10
+            test ! -e "$CLODE_TJS_OUT/tjs"
+            ./build.sh --only engine.compile --needs assume
+            "$CLODE_TJS_OUT/tjs" --version
+      - name: Record the hold review
+        if: steps.catalog.outputs.trial != ''
+        run: echo 'OmniOS rebuilt the engine with the patched libuv. Review lifting the 1.51.0 hold.' >> "$GITHUB_STEP_SUMMARY"

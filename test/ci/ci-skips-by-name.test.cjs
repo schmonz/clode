@@ -59,7 +59,7 @@ test('Blink runs online independently of the engines, with only the test reports
   assert.match(blink, /^    needs: changes$/m);
   for (const [name, block] of jobs) if (name.startsWith('tjs')) assert.doesNotMatch(block, /linux-x64-blink/);
   assert.match(blink, /node test\/run\.mjs --online\b/);
-  for (const key of ['BLINK_BUILT', 'BLINK_BUILT_QUARTER', 'BLINK_BUILT_HUGEJIT', 'BLINK_BUILT_EVENTFD_EMU']) {
+  for (const key of ['BLINK_BUILT', 'BLINK_BUILT_QUARTER', 'BLINK_BUILT_HUGEJIT', 'BLINK_BUILT_EVENTFD_EMU', 'BLINK_BUILT_DONTNEED_KEEPS']) {
     assert.ok(blink.includes(key + ':'), key);
   }
   assert.match(blink, /name: gates-ran-linux-x64-blink\s+path: \$\{\{ runner\.temp \}\}\/gates\/\*\.jsonl\s/);

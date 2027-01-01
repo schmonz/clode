@@ -31,3 +31,14 @@ test('every-carve: members recorded in KNOWN_BUN_ANT or provided by the shim pas
   const v = everyCarveVerdict([{ platform: 'win32-x64', text: call('windowsPolicyValue') + call('getPeerPid') }], ['getPeerPid']);
   assert.deepStrictEqual(v, { ok: true, lines: ['win32-x64: 2 Bun.ant member(s), all accounted for'], unaccounted: {} });
 });
+
+test('every-carve: machine-code skips name the platform and leave other platforms under test', () => {
+  const aot = { platform: 'linux-x64', kind: 'machine-code' };
+  const skipped = everyCarveVerdict([aot], []);
+  assert.strictEqual(skipped.ok, true);
+  assert.match(skipped.lines[0], /linux-x64: SKIP.*machine-code/);
+  const mixed = everyCarveVerdict([aot, { platform: 'win32-x64', text: call('newMember') }], []);
+  assert.strictEqual(mixed.ok, false);
+  assert.deepStrictEqual(mixed.unaccounted, { 'win32-x64': ['newMember'] });
+  assert.strictEqual(everyCarveVerdict([aot, { platform: 'darwin-arm64', error: 'unknown format' }], []).ok, false);
+});

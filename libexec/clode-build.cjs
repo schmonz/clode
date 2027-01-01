@@ -864,6 +864,16 @@ function timeoutScale(env) {
   return Number.isFinite(n) && n >= 1 ? n : 1;
 }
 
+// Keep the spinner live even when macOS takes seconds to start a tool. execFile
+// waits for both pipes and preserves ENOENT for the old-Darwin fallback below.
+function runSigningTool(cmd, args, options) {
+  return new Promise((resolve) => {
+    require('node:child_process').execFile(cmd, args, options, (error, stdout, stderr) => {
+      resolve({ status: error ? error.code : 0, error, stdout, stderr });
+    });
+  });
+}
+
 // Ad-hoc codesign a Mach-O template so it can exec / be appended to. On old
 // macOS (Mavericks) the bundled codesign_allocate cannot sign a FAT binary that
 // carries an arm64 slice — it dies "malformed object (unknown load command 5)".
@@ -872,33 +882,33 @@ function timeoutScale(env) {
 // and the blobulated output degrades to a host-arch quaude (honest — a box whose
 // tooling can't sign the arm64 slice can neither run nor verify a universal one).
 // Modern hosts sign the fat template unchanged, so universal output is preserved.
-// Injectable spawnSync/platform/arch keep it unit-testable. Returns
+// Injectable runTool/platform/arch keep it unit-testable. Returns
 // { ok: true } | { ok: false, error }.
 // Thin a fat (universal) Mach-O to the host arch slice, IN PLACE. `lipo -thin`
 // succeeds iff the file is fat AND contains the slice; on an already-thin binary
 // (or one missing the slice) it errors harmlessly and we report thinned:false.
 // Old `lipo` has no `-archs` flag, so probe by attempting the thin directly.
-// node arch 'x64' -> Mach-O arch 'x86_64'. Injectable spawnSync/arch for tests.
-function thinToHostSlice(file, opts = {}) {
-  const sp = opts.spawnSync || spawnSync;
+// node arch 'x64' -> Mach-O arch 'x86_64'. Injectable runTool/arch for tests.
+async function thinToHostSlice(file, opts = {}) {
+  const sp = opts.runTool || runSigningTool;
   const arch = opts.arch || process.arch;
   const slice = arch === 'x64' ? 'x86_64' : arch;
-  const r = sp('lipo', [file, '-thin', slice, '-output', file], { encoding: 'utf8' });
+  const r = await sp('lipo', [file, '-thin', slice, '-output', file], { encoding: 'utf8' });
   return { thinned: r.status === 0, slice };
 }
 
-function codesignAdHoc(file, opts = {}) {
-  const sp = opts.spawnSync || spawnSync;
+async function codesignAdHoc(file, opts = {}) {
+  const sp = opts.runTool || runSigningTool;
   const platform = opts.platform || process.platform;
   const arch = opts.arch || process.arch;
   const log = opts.log || (() => {});
   if (platform !== 'darwin') return { ok: true };
   const sign = () => sp('codesign', ['-s', '-', '--force', file], { encoding: 'utf8' });
-  let cs = sign();
+  let cs = await sign();
   if (cs.status === 0) return { ok: true };
   // Pre-10.5 Darwin (Tiger 10.4, PowerPC, verified 8.11.0) ships NO codesign at
   // all — it arrived in 10.5 Leopard — and requires no signatures: unsigned
-  // Mach-O execs fine there. spawnSync of a missing binary yields ENOENT with no
+  // Mach-O execs fine there. Launching a missing binary yields ENOENT with no
   // stderr (hence the empty "codesign ... failed:" the bring-up hit). Treat
   // codesign-absent as a no-op success, not a hard failure. NB this is distinct
   // from the fat-template thin path below — that is a codesign that RAN and
@@ -913,13 +923,13 @@ function codesignAdHoc(file, opts = {}) {
   // honest (a box that can't sign the arm64 slice can neither run nor verify a
   // universal one). Quaude output is thinned proactively before it ever reaches
   // here, so this reactive path is now only the bootstrap fat-builder fallback.
-  const t = thinToHostSlice(file, { spawnSync: sp, arch });
+  const t = await thinToHostSlice(file, { runTool: sp, arch });
   if (t.thinned) {
     log(`clode: build: thinned fat template to ${t.slice} (host codesign cannot sign the fat binary)`);
-    cs = sign();
+    cs = await sign();
     if (cs.status === 0) return { ok: true };
   }
-  return { ok: false, error: cs.stderr || cs.stdout };
+  return { ok: false, error: cs.stderr || cs.stdout || String(cs.error) };
 }
 
 // Async spawn with capture + timeout (spawnSync would starve the in-process
@@ -1918,7 +1928,7 @@ async function clodeBuildIn(args, opts) {
         // Same discipline as the blobulate copy below: a materialized Mach-O may
         // need its ad-hoc signature refreshed before it can exec. On old macOS
         // a fat template can't be signed — thin-to-host-and-retry (see helper).
-        const r = codesignAdHoc(template, { log: clodeLog });
+        const r = await codesignAdHoc(template, { log: clodeLog });
         if (!r.ok) return fail(`build: codesign of the embedded template failed:\n${r.error}`);
       }
       clodeLog(`clode: build: using the embedded tjs template -> ${template}`);
@@ -2263,7 +2273,7 @@ async function clodeBuildIn(args, opts) {
       // NOT thinned here — the shipped universal clode must run on any Mac, and
       // its embedded template's sha is verified on materialization. A no-op on an
       // already-thin template (the common native case).
-      const t = thinToHostSlice(signedBase, {});
+      const t = await thinToHostSlice(signedBase, {});
       if (t.thinned) clodeLog(`clode: build: thinned quaude template to ${t.slice} (host-arch only)`);
     }
     if (process.platform === 'darwin' && !crossTarget) {
@@ -2271,7 +2281,7 @@ async function clodeBuildIn(args, opts) {
       // for a quaude, or still fat for the bootstrap builder (codesignAdHoc's reactive
       // thin covers the Mavericks fat-builder case). Sign the plain Mach-O before
       // the worker appends (never sign after appending).
-      const r = codesignAdHoc(signedBase, { log: clodeLog });
+      const r = await codesignAdHoc(signedBase, { log: clodeLog });
       if (!r.ok) return fail(`build: codesign of the template copy failed:\n${r.error}`);
       clodeLog('clode: build: template copy re-signed (ad-hoc)');
     }
