@@ -1498,8 +1498,9 @@ runs:
               rc=$?
               echo "DIAG build.sh rc=$rc; node=$(command -v node) $(node --version)"
               echo "DIAG direct stage0 bootstrap follows"
-              node scripts/stage0.mjs bootstrap --out "$CLODE_ASSET_NAME" 2>&1 | tail -40
-              echo "DIAG direct rc=${PIPESTATUS[0]:-?}"
+              node scripts/stage0.mjs bootstrap --out "$CLODE_ASSET_NAME" >"$CLODE_BUILD_SCRATCH/diag.out" 2>&1
+              echo "DIAG direct rc=$?"
+              tail -40 "$CLODE_BUILD_SCRATCH/diag.out"
               exit "$rc"
             }
             if [ -n "${CLODE_BLINK_BUNDLE:-}" ]; then
