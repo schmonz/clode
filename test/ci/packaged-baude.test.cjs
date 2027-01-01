@@ -1,10 +1,9 @@
 'use strict';
-// forced-win32: spawn-injected: the fake runner handles every invocation, including the failure control.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { checkLaunch } = require('../../scripts/ci/check-packaged-baude.cjs');
+const { checkLaunch } = require('../lib/check-packaged-baude.cjs');
 
 test('packaged BSD smoke isolates the installer, repeats the version and checks logged-out output', t => {
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'baude-smoke-'));

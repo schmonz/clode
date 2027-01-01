@@ -1502,7 +1502,7 @@ runs:
               case "${{ inputs.leg }}" in
                 netbsd-amd64|openbsd-amd64)
                   if [ "${{ github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && github.event.inputs.release == 'skip' }}" = true ]; then
-                    node scripts/ci/check-packaged-baude.cjs "$CLODE_ASSET_NAME" "$CLODE_BUILD_SCRATCH"
+                    node test/lib/check-packaged-baude.cjs "$CLODE_ASSET_NAME" "$CLODE_BUILD_SCRATCH"
                   fi
                   ;;
               esac

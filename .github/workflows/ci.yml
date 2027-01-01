@@ -2367,7 +2367,25 @@ jobs:
         with:
           name: tjs-linux-x64-musl
           path: ${{ runner.temp }}/tjs
-      - name: Build the private translator and exercise checkout, runtime and generated code
+      - name: Build the private translator and installed launcher
+        id: fixtures
+        env:
+          CLODE_TJS: ${{ runner.temp }}/tjs/tjs
+          BLINK_BUILT: ${{ runner.temp }}/blink
+          LIFT_TOOL: ${{ runner.temp }}/lift/build/lift-tool
+          LIFT_RUNTIME: ${{ runner.temp }}/lift/build/lift-runtime
+          LIFT_PRIVATE_CLODE: ${{ runner.temp }}/lift/clode
+          LIFT_GUEST: ${{ runner.temp }}/lift/guest
+          LIFT_EXPORT: ${{ runner.temp }}/lift/export
+        run: |
+          mkdir -p "$RUNNER_TEMP/gates"
+          chmod +x "$CLODE_TJS"
+          sh scripts/build-blink.sh "$BLINK_BUILT"
+          npm ci --prefix deps/claude
+          npm ci --prefix deps/clode
+          sh scripts/ci/build-lift-fixtures.sh "$RUNNER_TEMP/lift"
+      - name: Exercise checkout, runtime and generated code
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
         env:
           CLODE_TJS: ${{ runner.temp }}/tjs/tjs
           BLINK_BUILT: ${{ runner.temp }}/blink
@@ -2379,20 +2397,15 @@ jobs:
           LIFT_EXPORT: ${{ runner.temp }}/lift/export
           LIFT_BUNDLE: ${{ runner.temp }}/lift/export/linux-x64
         run: |
-          mkdir -p "$RUNNER_TEMP/gates"
-          chmod +x "$CLODE_TJS"
-          sh scripts/build-blink.sh "$BLINK_BUILT"
-          npm ci --prefix deps/claude
-          npm ci --prefix deps/clode
-          sh scripts/ci/build-lift-fixtures.sh "$RUNNER_TEMP/lift"
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/lift.jsonl" \
             test/runtimes/blink/lift-map.test.cjs test/runtimes/blink/lift-tool.test.cjs test/runtimes/blink/lift-checkout.test.cjs
       - name: Verify embedded TLB helpers and automatic translation through the installed launcher
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
         run: |
           "$RUNNER_TEMP/lift/tlb/lift-tlb-audit-test"
-          node scripts/ci/check-installed-lift.cjs "$RUNNER_TEMP/lift/clode-installed" "$RUNNER_TEMP/lift/tlb" "$RUNNER_TEMP/blink"
+          node test/lib/check-installed-lift.cjs "$RUNNER_TEMP/lift/clode-installed" "$RUNNER_TEMP/lift/tlb" "$RUNNER_TEMP/blink"
       - name: Upload this job's gate list (judged by gates-ran-in-ci)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2
