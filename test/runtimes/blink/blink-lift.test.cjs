@@ -408,10 +408,11 @@ test('lift: trace counts completed blocks including the same-PC handoff', t => {
       const output = 'faults=1 word=1 result=' + (prefix ? 3042 : 2042) + '\n';
       const expectation = [[pc('access'), pc('access')], [pc('resume'), pc('return')]];
       if (prefix) expectation.unshift([pc('prefix'), pc('access')]);
-      for (const setting of [undefined, '1']) {
+      for (const setting of [undefined, '1', 'first']) {
         checkRun(c, f, mode, f.lib, 'lift: using ' + f.lib,
           { BLINK_LIFT_EXPECTED: f.expected, BLINK_LIFT_TRACE: setting }, output, which);
-        assert.deepEqual(trace(), setting ? expectation : []);
+        const first = expectation.find(([from, to]) => from !== to);
+        assert.deepEqual(trace(), setting === 'first' ? [first] : setting ? expectation : []);
       }
     }
   }

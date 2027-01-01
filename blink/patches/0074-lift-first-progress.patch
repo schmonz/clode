@@ -1,0 +1,29 @@
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -45,6 +45,8 @@
+ static uint64_t g_low;
+ static const struct LiftLib *g_lib;
+ static bool g_trace;
++static bool g_trace_first;
++static _Thread_local bool g_traced_progress;
+ static int64_t g_open_ms, g_exec_ms, g_identify_ms;
+ static const char *g_exec_mode = "none";
+ static const char *g_id_cache = "off";
+@@ -583,6 +585,7 @@
+   int64_t t_open = NowMs();
+   if ((problem = getenv("CLODE_LIFT")) && !strcmp(problem, "0")) return;
+   g_trace = (problem = getenv("BLINK_LIFT_TRACE")) && !strcmp(problem, "1");
++  g_trace_first = problem && !strcmp(problem, "first");
+   g_path = getenv("BLINK_LIFT");
+   if (!g_path || !*g_path) return;
+   if ((fd = open(g_path, O_RDONLY | O_CLOEXEC)) < 0) {
+@@ -1061,5 +1064,8 @@
+   m->ip = next;
+   if (next == pc) m->liftmisspc = pc;
+-  if (g_trace) LOGF("lift-trace: %" PRIx64 " %" PRIx64, pc, next);
++  if (g_trace || (g_trace_first && next != pc && !g_traced_progress)) {
++    g_traced_progress = true;
++    LOGF("lift-trace: %" PRIx64 " %" PRIx64, pc, next);
++  }
+   return next != pc;
+ }

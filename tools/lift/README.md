@@ -589,8 +589,11 @@ translator manifest, separated by colons. Run
 `node --test test/runtimes/blink/baude-soak.online.test.cjs` via big-job with the
 matching BLINK_BUILT. Each run checks the page-table selection and
 requires at least one acceptance, all for the same library with distinct
-logged IDs. Any refusal or retirement fails the check. These log checks establish
-selection. Use the traced instruction fixtures to measure actual entry.
+logged IDs. Any refusal or retirement fails the check. With patch 0074, the soak sets
+`BLINK_LIFT_TRACE=first` to log the first translated return per host thread
+that changes the guest PC. Each run must show that progress on the first
+thread that logged acceptance. This checks execution without logging every block.
+Use `BLINK_LIFT_TRACE=1` for the full instruction fixture traces.
 Unset both variables for the ordinary test.
 
 ### Receiving your own export

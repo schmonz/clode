@@ -92,6 +92,7 @@ test('baude-soak-p-hello', async (t) => {
     const env = claudeEnv(dir);
     if (library) {
       env.BLINK_LIFT = library;
+      env.BLINK_LIFT_TRACE = 'first';
       env.BLINK_LIFT_EXPECTED = expected;
       env.BAUDE_MEMORY = 'table';
       delete env.LIFT_SOAK_LIBRARY;
@@ -110,11 +111,11 @@ test('baude-soak-p-hello', async (t) => {
     t.diagnostic(seconds(rows));
     assert.strictEqual(Number(m[1]), n, `the soak ran ${m[1]} of ${n}:\n${breakdown(rows, runs)}`);
     if (library) {
-      const { checkSelection } = require('../../../tools/lift/check.cjs');
+      const { checkSoak } = require('../../../tools/lift/check.cjs');
       const { read } = require('../../../tools/lift/record.cjs');
       for (let i = 1; i <= n; i++)
-        checkSelection(read(path.join(runs, String(i).padStart(10, '0') + '.log'), 16 * 1024 * 1024).toString(), library, 'run ' + i);
-      t.diagnostic('translation selection verified in ' + n + ' runs');
+        checkSoak(read(path.join(runs, String(i).padStart(10, '0') + '.log'), 16 * 1024 * 1024).toString(), library, 'run ' + i);
+      t.diagnostic('translation selection and progress verified in ' + n + ' runs');
     }
     const need = Math.ceil(0.99 * n);
     assert.ok(Number(m[2]) >= need, `${m[0]}: ${m[2]} ok, the gate needs ${need}. Runs sweep ${LAYOUTS} env layouts `

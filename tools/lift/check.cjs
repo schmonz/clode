@@ -28,6 +28,22 @@ function checkSelection(log, lib, label = 'soak') {
         match[2] !== lib || seen.has(match[1])) mismatch();
     seen.add(match[1]);
   }
+  return seen.values().next().value;
+}
+
+// A child may also accept the library. Only the first accepting thread
+// can satisfy the prompt gate, and a same-PC handoff makes no progress.
+function checkSoak(log, lib, label) {
+  const initial = checkSelection(log, lib, label);
+  const pc = '(0|[1-9a-f][0-9a-f]{0,15})';
+  const step = new RegExp('^I[0-9T:.-]*:blink/lift\\.c:[0-9]+:' + initial + ' lift-trace: ' + pc + ' ' + pc + '$');
+  let loaded = false;
+  for (const line of log.split('\n')) {
+    if (line.includes(' lift: using ')) loaded = true;
+    const match = loaded && step.exec(line);
+    if (match && match[1] !== match[2]) return;
+  }
+  throw new Error(label + ' missing translated progress');
 }
 
 async function compare(build, file, digest, version, list, manifest, library, run = spawnSync) {
@@ -61,7 +77,7 @@ async function compare(build, file, digest, version, list, manifest, library, ru
   });
 }
 
-module.exports = { compare, checkSelection };
+module.exports = { compare, checkSelection, checkSoak };
 if (require.main === module) {
   const args = process.argv.slice(2);
   if (args.length !== 7) {

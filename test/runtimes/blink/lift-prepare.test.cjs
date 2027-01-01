@@ -80,3 +80,20 @@ test('a translated soak requires the same library and distinct logged IDs', () =
     mode + 'I: lift: not used: missing\n', 'I: memory: direct\n' + use])
     assert.throws(() => checkSelection(text, lib), /selection mismatch/);
 });
+
+test('a translated soak needs progress from the selected library', () => {
+  const { checkSoak } = require('../../../tools/lift/check.cjs');
+  const lib = '/tmp/private/library.so';
+  const mode = 'I: memory: page table (asked for)\n';
+  const use = 'I:blink/lift.c:586:701047 lift: using ' + lib + '\n';
+  const step = 'I:blink/lift.c:1063:701047 lift-trace: 1af 201\n';
+  checkSoak(mode + use + step, lib, 'run 1');
+  for (const trace of ['', step.replace('201', '1af'), step.replace('701047', '5'),
+    step.replace('trace:', 'trace-fault:'), step.replace('201', 'invalid'), step.replace('201', '01af'),
+    'I:blink/lift.c:1063:701047 lift-trace: invalid ' + step,
+    (use + step).replaceAll('701047', '705087')])
+    assert.throws(() => checkSoak(mode + use + trace, lib, 'run 2'), /run 2.*progress/);
+  assert.throws(() => checkSoak(mode + step + use, lib, 'run 3'), /run 3.*progress/);
+  assert.throws(() => checkSoak(mode + use + step + 'I: lift: dropped: code changed\n', lib, 'run 4'),
+    /run 4.*selection/);
+});
