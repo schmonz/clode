@@ -1,0 +1,12 @@
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -403,4 +403,9 @@
+     return "cannot map library";
+   }
++#if defined(__linux__) && defined(MADV_HUGEPAGE)
++  // The private mapping is populated from the loadable segments below.
++  // Advice is optional and leaves the segment protection plan unchanged.
++  if (g_size >= 2 * 1024 * 1024) (void)madvise(g_image, g_size, MADV_HUGEPAGE);
++#endif
+   for (i = 0; i < nph; ++i) {
+     uint64_t va, off, size;
