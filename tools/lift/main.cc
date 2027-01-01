@@ -12,7 +12,11 @@
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Target/TargetMachine.h>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstring>
+#include <mutex>
+#include <thread>
 #ifdef LIFT_PRIVATE_INSTALL
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
@@ -133,7 +137,9 @@ struct Budget {
   }
 };
 
-static Image parse(StringRef file, StringRef map, const Budget &budget) {
+static Image parse(StringRef file, StringRef map, const Budget &budget,
+                   MemoryMode memory,
+                   std::vector<std::tuple<uint64_t, uint64_t, uint64_t>> &execSegs) {
   if (!file.starts_with("\177ELF\2\1")) fail("expected little-endian ELF64");
   auto elf = checked(ELF64LEFile::create(file));
   auto &header = elf.getHeader();
@@ -141,6 +147,7 @@ static Image parse(StringRef file, StringRef map, const Budget &budget) {
     fail("expected an x86-64 executable");
   auto headers = checked(elf.program_headers());
   Image image;
+  image.memory = memory;
   image.guestHash = digest(file);
   image.mapHash = digest(map);
   if (!map.ends_with("\n") || map.split('\n').first != image.guestHash)
@@ -151,6 +158,8 @@ static Image parse(StringRef file, StringRef map, const Budget &budget) {
     if (p.p_type == ELF::PT_LOAD &&
         (p.p_filesz > p.p_memsz || p.p_vaddr > UINT64_MAX - p.p_memsz))
       fail("invalid load range");
+    if (p.p_type == ELF::PT_LOAD && (p.p_flags & ELF::PF_X) && p.p_filesz)
+      execSegs.emplace_back(p.p_vaddr, p.p_vaddr + p.p_filesz, p.p_offset);
     if (p.p_type != ELF::PT_NOTE) continue;
     Error err = Error::success();
     for (auto note : elf.notes(p, err)) {
@@ -191,7 +200,7 @@ static Image parse(StringRef file, StringRef map, const Budget &budget) {
       b.bytes = file.substr(p.p_offset + (b.pc - p.p_vaddr), b.end - b.pc);
     }
     if (b.bytes.empty()) fail("block outside executable segment");
-    if (!functions) binding(b);  // Validate before publishing any batch.
+    if (!functions && memory == MemoryMode::Registers) binding(b);  // Validate before publishing any batch.
     image.blocks.push_back(b);
     last = b.end;
   }
@@ -202,9 +211,15 @@ static Image parse(StringRef file, StringRef map, const Budget &budget) {
     auto regions = std::move(image.blocks);
     image.blocks.clear();
     budget.check("decode", 65536);
-    expandFunctions(image, regions, [&](size_t bytes, uint32_t pc) {
-      budget.check("decode", 8192 + (bytes + 1023) / 1024, 0, pc);
-    });
+    if (memory == MemoryMode::Tlb) {
+      expandTlbFunctions(image, file, regions, [&](size_t bytes, uint32_t pc) {
+        budget.check("decode", 8192 + (bytes + 1023) / 1024, 0, pc);
+      });
+    } else {
+      expandFunctions(image, regions, [&](size_t bytes, uint32_t pc) {
+        budget.check("decode", 8192 + (bytes + 1023) / 1024, 0, pc);
+      });
+    }
   } else {
     for (size_t i = 0; i < image.blocks.size(); ++i)
       image.units.push_back({image.blocks[i], i, 1});
@@ -247,16 +262,31 @@ static std::string compile(Module &m, TargetMachine &tm) {
 static void writeFile(StringRef path, StringRef data) {
   std::error_code ec;
   raw_fd_ostream f(path, ec);
-  if (ec) fail(ec.message());
+  if (ec) fail(path + ": " + ec.message());
   f.write(data.data(), data.size());
   f.close();
   if (f.has_error()) {
+    auto err = f.error();
     f.clear_error();
-    fail("cannot write object");
+    fail(path + ": " + err.message() + " (" + Twine(data.size()) + " bytes)");
   }
 }
 
-static std::string keyFor(const Block &region, ArrayRef<Block> blocks, StringRef target) {
+static std::string keyFor(const Block &region, ArrayRef<Block> blocks,
+                          StringRef target, MemoryMode memory, bool arm,
+                          StringRef guestHash) {
+  if (memory == MemoryMode::Tlb) {
+    // Include guestHash so external jump-table bytes read outside region.bytes
+    // can never alias across different guests.
+    std::string key = std::string(LIFT_BUILD) + ":" + target.str() +
+                      ":" + guestHash.str() +
+                      ":generic:pic:tlb:" + (arm ? "aarch64-dmb" : "x86-tso") +
+                      ":bits" + std::to_string(LIFT_TLB_BITS) + ":skew0:" +
+                      std::to_string(region.pc) + ":";
+    SHA256 body;
+    body.update(region.bytes);
+    return digest(key + toHex(body.final(), true));
+  }
   // Include every skipped byte. Only values read from dedicated slots
   // may vary. Encode each boundary and slot type before the byte string.
   std::string key = std::string(LIFT_BUILD) + ":" + target.str() +
@@ -296,7 +326,8 @@ static void install(const std::string &path, const std::string &key,
   std::string tmp = path + ".XXXXXX";
   int fd = mkstemp(tmp.data());
   if (fd < 0) fail("cannot create cache record");
-  auto cleanup = scope_exit([&] { unlink(tmp.c_str()); });
+  bool renamed = false;
+  auto cleanup = scope_exit([&] { if (!renamed) unlink(tmp.c_str()); });
   raw_fd_ostream out(fd, true);
   out << digest(key + obj) << obj;
   out.close();
@@ -305,12 +336,85 @@ static void install(const std::string &path, const std::string &key,
     fail("cannot write cache record");
   }
   if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
+  renamed = true;
+}
+
+static constexpr size_t kMaxTlbCacheRecord = 16u << 20;
+static constexpr uint32_t kMaxTlbResumes = 65536;
+
+static uint32_t readLE32(const char *p) {
+  return uint32_t(uint8_t(p[0])) | (uint32_t(uint8_t(p[1])) << 8) |
+         (uint32_t(uint8_t(p[2])) << 16) | (uint32_t(uint8_t(p[3])) << 24);
+}
+
+static void appendLE32(std::string &out, uint32_t v) {
+  char b[4] = {char(v & 0xff), char((v >> 8) & 0xff),
+               char((v >> 16) & 0xff), char((v >> 24) & 0xff)};
+  out.append(b, 4);
+}
+
+// TLB cache format: digest(key + payload) || u32 nresumes || u32 resumes[nresumes] || obj
+static bool lookupTlb(const std::string &path, const std::string &key,
+                      std::string &obj, std::vector<uint32_t> &resumePcs) {
+  int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) return false;
+  auto closeFd = scope_exit([&] { close(fd); });
+  struct stat st;
+  if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+      (st.st_mode & 077) || st.st_size <= 68 ||
+      uint64_t(st.st_size) > kMaxTlbCacheRecord)
+    return false;
+  auto file = MemoryBuffer::getOpenFile(sys::fs::convertFDToNativeFile(fd),
+                                        path, st.st_size, false, true);
+  if (!file) return false;
+  auto data = (*file)->getBuffer();
+  if (data.size() <= 68) return false;
+  auto payload = data.drop_front(64);
+  if (data.take_front(64) != digest(key + payload.str())) return false;
+  uint32_t nresumes = readLE32(payload.data());
+  if (nresumes > kMaxTlbResumes) return false;
+  size_t headerSize = 4 + size_t(nresumes) * 4;
+  if (payload.size() <= headerSize) return false;
+  resumePcs.clear();
+  resumePcs.reserve(nresumes);
+  for (uint32_t i = 0; i < nresumes; ++i)
+    resumePcs.push_back(readLE32(payload.data() + 4 + size_t(i) * 4));
+  obj = payload.drop_front(headerSize).str();
+  return true;
+}
+
+static void installTlb(const std::string &path, const std::string &key,
+                       const std::string &obj,
+                       const std::vector<uint32_t> &resumePcs) {
+  if (resumePcs.size() > kMaxTlbResumes) fail("too many resume entries for cache");
+  std::string payload;
+  payload.reserve(4 + resumePcs.size() * 4 + obj.size());
+  appendLE32(payload, uint32_t(resumePcs.size()));
+  for (uint32_t r : resumePcs) appendLE32(payload, r);
+  payload.append(obj);
+  if (64 + payload.size() > kMaxTlbCacheRecord) return;
+  std::string tmp = path + ".XXXXXX";
+  int fd = mkstemp(tmp.data());
+  if (fd < 0) fail("cannot create cache record");
+  bool renamed = false;
+  auto cleanup = scope_exit([&] { if (!renamed) unlink(tmp.c_str()); });
+  raw_fd_ostream out(fd, true);
+  out << digest(key + payload) << payload;
+  out.close();
+  if (out.has_error()) {
+    out.clear_error();
+    fail("cannot write cache record");
+  }
+  if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
+  renamed = true;
 }
 
 struct Options {
   Budget budget;
   std::string cache;
-  uint32_t batch = 0, maxNew = 0, maxFunctions = 0;
+  std::string tlbObj;
+  MemoryMode memory = MemoryMode::Registers;
+  uint32_t batch = 0, maxNew = 0, maxFunctions = 0, jobs = 1;
 };
 
 static void requirePrivate(const std::string &path) {
@@ -333,7 +437,9 @@ static Triple targetTriple(StringRef name) {
 }
 
 static void translate(const Image &image, StringRef target, std::string output,
-                      const Options &options, Progress &progress) {
+                      const Options &options, Progress &progress,
+                      StringRef fileBytes,
+                      const std::vector<std::tuple<uint64_t, uint64_t, uint64_t>> &execSegs) {
   const auto &cache = options.cache;
   if (!cache.empty()) requirePrivate(cache);
   int lock = -1;
@@ -382,10 +488,25 @@ static void translate(const Image &image, StringRef target, std::string output,
     m.setDataLayout(tm->createDataLayout());
   };
   Image ready;
+  ready.memory = image.memory;
   ready.guestHash = image.guestHash;
   ready.mapHash = image.mapHash;
   ready.idaddr = image.idaddr;
   ready.id = image.id;
+  if (image.memory == MemoryMode::Tlb) {
+    if (options.tlbObj.empty()) fail("--memory tlb requires --tlb-obj PATH");
+    auto tlbBuf = readInput(options.tlbObj, 16ull << 20);
+    add("tlb_runtime", tlbBuf->getBuffer());
+    objectBytes += tlbBuf->getBufferSize();
+  }
+  auto appendResp = [&](StringRef file) {
+    files += '"';
+    for (char c : file) {
+      if (c == '"' || c == '\\') files += '\\';
+      files += c;
+    }
+    files += "\"\n";
+  };
   size_t completed = 0;
   auto publish = [&] {
     budget.check("table", 8192 + ready.blocks.size());
@@ -406,12 +527,29 @@ static void translate(const Image &image, StringRef target, std::string output,
 #else
     StringRef linker = LIFT_LD;
 #endif
-    if (sys::ExecuteAndWait(linker, {linker, "--threads=1", "-shared", "-Bsymbolic", "--hash-style=both",
+    if (sys::ExecuteAndWait(linker, {linker, "--threads=1", "--pack-dyn-relocs=none",
+        "-shared", "-Bsymbolic", "--hash-style=both",
         "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
         "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
-    auto linked = readInput(library, 512ull << 20);
-    budget.check("verify", (linked->getBufferSize() + 1023) / 1024);
+    auto linked = readInput(library, image.memory == MemoryMode::Tlb ? (768ull << 20) : (512ull << 20));
+    uint64_t unstrippedSize = linked->getBufferSize();
+    budget.check("verify", (unstrippedSize + 1023) / 1024);
     verifyLibrary(linked->getBuffer(), arm, ready);
+    // Strip non-alloc .symtab/.strtab on TLB libraries after pre-strip check.
+    if (image.memory == MemoryMode::Tlb) {
+      errs() << "pre_strip_bytes=" << unstrippedSize << "\n";
+      linked.reset();
+      std::string stripTool;
+      if (auto p = sys::findProgramByName("llvm-strip-22")) stripTool = *p;
+      else if (auto p = sys::findProgramByName("llvm-strip")) stripTool = *p;
+      else if (auto p = sys::findProgramByName("strip")) stripTool = *p;
+      if (stripTool.empty()) fail("missing strip tool for TLB library");
+      if (sys::ExecuteAndWait(stripTool, {stripTool, "--strip-all", library}))
+        fail("strip failed");
+      auto stripped = readInput(library, 512ull << 20);
+      errs() << "post_strip_bytes=" << stripped->getBufferSize() << "\n";
+      verifyStrippedLibrary(stripped->getBuffer(), arm, ready);
+    }
     budget.check("publish");
     std::string path = output;
     if (options.batch) {
@@ -424,36 +562,178 @@ static void translate(const Image &image, StringRef target, std::string output,
     progress.published = completed;
     if (options.batch) errs() << "snapshot=" << path << "\n";
   };
+  if (image.memory == MemoryMode::Tlb && options.jobs > 1) {
+    if (options.batch || options.maxNew)
+      fail("--jobs > 1 cannot be combined with --batch or --max-new");
+    size_t limit = options.maxFunctions
+                       ? std::min<size_t>(options.maxFunctions, image.units.size())
+                       : image.units.size();
+    struct UnitResult {
+      std::vector<uint32_t> resumePcs;
+      uint64_t objSize = 0;
+      bool hit = false;
+    };
+    std::vector<UnitResult> results(limit);
+    size_t workerCount = std::min<size_t>(options.jobs, std::max<size_t>(1, limit));
+    std::vector<std::unique_ptr<TargetMachine>> workerTms;
+    workerTms.reserve(workerCount);
+    for (size_t w = 0; w < workerCount; ++w) {
+      auto wtm = std::unique_ptr<TargetMachine>(backend->createTargetMachine(
+          triple, "generic", "", TargetOptions(), Reloc::PIC_));
+      if (!wtm) fail("target unavailable");
+      workerTms.push_back(std::move(wtm));
+    }
+    std::atomic<size_t> nextIdx{0};
+    std::atomic<bool> failed{false};
+    std::mutex initMu, errMu;
+    std::exception_ptr firstErr;
+    auto worker = [&](size_t wid) {
+      try {
+        TargetMachine &wtm = *workerTms[wid];
+        auto wDataLayout = wtm.createDataLayout();
+        std::unique_ptr<LLVMContext> wCtx;
+        TlbEmitter wEmit;
+        size_t wBatch = 0;
+        for (;;) {
+          if (failed.load(std::memory_order_relaxed)) break;
+          size_t idx = nextIdx.fetch_add(1, std::memory_order_relaxed);
+          if (idx >= limit) break;
+          const auto &unit = image.units[idx];
+          const auto &b = unit.region;
+          auto blocks = ArrayRef<Block>(image.blocks).slice(unit.first, unit.count);
+          budget.check("cache", 4096 + unit.count, 0, b.pc);
+          auto key = keyFor(b, blocks, target, image.memory, arm, image.guestHash);
+          auto cpath = cache + "/" + key;
+          std::string obj;
+          std::vector<uint32_t> resumePcs;
+          bool hit = !cache.empty() && lookupTlb(cpath, key, obj, resumePcs);
+          if (!hit) {
+            budget.check("compile", (wEmit ? 8192 : 65536) + unit.count * 16, 0, b.pc);
+            if (!wEmit || wBatch >= 250) {
+              wEmit = nullptr;
+              wCtx = std::make_unique<LLVMContext>();
+              std::lock_guard<std::mutex> lock(initMu);
+              wEmit = makeTlbEmitter(*wCtx, fileBytes, execSegs, target, arm);
+              wBatch = 0;
+            }
+            Module m("tlb", *wCtx);
+            m.setTargetTriple(triple);
+            m.setDataLayout(wDataLayout);
+            resumePcs = wEmit(m, unit);
+            obj = compile(m, wtm);
+            ++wBatch;
+            if (!cache.empty()) installTlb(cpath, key, obj, resumePcs);
+          }
+          writeFile(dir + "/" + std::to_string(b.pc) + ".o", obj);
+          results[idx] = {std::move(resumePcs), obj.size(), hit};
+        }
+      } catch (...) {
+        failed.store(true, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(errMu);
+        if (!firstErr) firstErr = std::current_exception();
+      }
+    };
+    std::vector<std::thread> threads;
+    threads.reserve(workerCount);
+    for (size_t w = 0; w < workerCount; ++w) threads.emplace_back(worker, w);
+    for (auto &t : threads) t.join();
+    if (firstErr) std::rethrow_exception(firstErr);
+    for (size_t idx = 0; idx < limit; ++idx) {
+      const auto &unit = image.units[idx];
+      const auto &b = unit.region;
+      auto blocks = ArrayRef<Block>(image.blocks).slice(unit.first, unit.count);
+      auto &res = results[idx];
+      if (res.hit) ++progress.hits;
+      else ++progress.built;
+      objectBytes += res.objSize;
+      appendResp(dir + "/" + std::to_string(b.pc) + ".o");
+      size_t added = 0;
+      size_t startIdx = ready.blocks.size();
+      for (auto &blk : blocks) {
+        ready.blocks.push_back(blk);
+        ++added;
+      }
+      for (uint32_t r : res.resumePcs) {
+        if (r <= unit.region.pc || r >= unit.region.end) continue;
+        ready.blocks.push_back(Block{r, r + 1, unit.region.bytes.take_front(1),
+                                     unit.region.weight, true, unit.region.pc});
+        ++added;
+      }
+      ready.units.push_back({unit.region, startIdx, added});
+      ++completed;
+    }
+    publish();
+    return;
+  }
   Emitter emit;
+  std::unique_ptr<LLVMContext> tlbCtx;
+  TlbEmitter tlbEmit;
+  size_t tlbBatchCount = 0;
   uint64_t next = options.batch;
   for (auto &unit : image.units) {
     if (options.maxFunctions && completed == options.maxFunctions) break;
     auto &b = unit.region;
     auto blocks = ArrayRef<Block>(image.blocks).slice(unit.first, unit.count);
     budget.check("cache", 4096 + unit.count, 0, b.pc);
-    auto key = keyFor(b, blocks, target);
+    auto key = keyFor(b, blocks, target, image.memory, arm, image.guestHash);
     auto path = cache + "/" + key;
     std::string obj;
-    if (!cache.empty()) obj = lookup(path, key);
-    if (obj.empty()) {
+    std::vector<uint32_t> resumePcs;
+    bool hit = false;
+    if (!cache.empty()) {
+      if (image.memory == MemoryMode::Tlb)
+        hit = lookupTlb(path, key, obj, resumePcs);
+      else {
+        obj = lookup(path, key);
+        hit = !obj.empty();
+      }
+    }
+    if (!hit) {
       if (options.maxNew && progress.built == options.maxNew) break;
-      budget.check("compile", (emit ? 8192 : 65536) + unit.count * 16, 0, b.pc);
-      if (!emit) emit = registerEmitter(ctx);
-      Module m("registers", ctx);
-      configure(m);
-      emit(m, blocks);
-      obj = compile(m, *tm);
-      if (!cache.empty()) install(path, key, obj);
+      budget.check("compile", ((emit || tlbEmit) ? 8192 : 65536) + unit.count * 16, 0, b.pc);
+      if (image.memory == MemoryMode::Tlb) {
+        // Recreate LLVMContext every 250 functions to keep peak RSS flat.
+        if (!tlbEmit || tlbBatchCount >= 250) {
+          tlbEmit = nullptr;
+          tlbCtx = std::make_unique<LLVMContext>();
+          tlbEmit = makeTlbEmitter(*tlbCtx, fileBytes, execSegs, target, arm);
+          tlbBatchCount = 0;
+        }
+        Module m("tlb", *tlbCtx);
+        configure(m);
+        resumePcs = tlbEmit(m, unit);
+        obj = compile(m, *tm);
+        ++tlbBatchCount;
+        if (!cache.empty()) installTlb(path, key, obj, resumePcs);
+      } else {
+        if (!emit) emit = registerEmitter(ctx);
+        Module m("registers", ctx);
+        configure(m);
+        emit(m, blocks);
+        obj = compile(m, *tm);
+        if (!cache.empty()) install(path, key, obj);
+      }
       ++progress.built;
     } else {
       ++progress.hits;
     }
     budget.check("bind", 0, 0, b.pc);
     objectBytes += obj.size();
-    bindObject(obj, blocks);
+    if (image.memory == MemoryMode::Registers) bindObject(obj, blocks);
     add(std::to_string(b.pc), obj);
-    ready.units.push_back({unit.region, ready.blocks.size(), unit.count});
-    ready.blocks.insert(ready.blocks.end(), blocks.begin(), blocks.end());
+    size_t added = 0;
+    size_t startIdx = ready.blocks.size();
+    for (auto &blk : blocks) {
+      ready.blocks.push_back(blk);
+      ++added;
+    }
+    for (uint32_t r : resumePcs) {
+      if (r <= unit.region.pc || r >= unit.region.end) continue;
+      ready.blocks.push_back(Block{r, r + 1, unit.region.bytes.take_front(1),
+                                   unit.region.weight, true, unit.region.pc});
+      ++added;
+    }
+    ready.units.push_back({unit.region, startIdx, added});
     if (++completed == next) {
       publish();
       next *= 2;
@@ -465,17 +745,31 @@ static void translate(const Image &image, StringRef target, std::string output,
 int main(int argc, char **argv) {
   try {
     bool prefix = argc == 7 && StringRef(argv[5]) == "--verify-prefix";
-    bool verify = prefix || (argc == 6 && StringRef(argv[5]) == "--verify");
+    bool verifyTlb = argc == 8 && StringRef(argv[5]) == "--verify" &&
+                     StringRef(argv[6]) == "--memory" && StringRef(argv[7]) == "tlb";
+    bool verify = prefix || verifyTlb || (argc == 6 && StringRef(argv[5]) == "--verify");
     if (argc < 5 || (!verify && argc % 2 == 0))
-      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory-mib N] [--cache DIR [--batch N [--max-new N | --max-functions N]]]");
+      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory registers|tlb] [--tlb-obj PATH] [--jobs N] [--memory-mib N] [--cache DIR [--batch N [--max-new N | --max-functions N]]]");
     auto start = std::chrono::steady_clock::now();
     Options options;
+    if (verifyTlb) options.memory = MemoryMode::Tlb;
     bool hasLimit = false;
+    bool hasJobs = false;
     for (int i = 5; !verify && i < argc; i += 2) {
       StringRef flag(argv[i]);
       if (flag == "--cache" && options.cache.empty() && *argv[i+1])
         options.cache = argv[i+1];
-      else if (flag == "--batch" && !options.cache.empty() && !options.batch)
+      else if (flag == "--memory" && *argv[i+1]) {
+        StringRef mode(argv[i+1]);
+        if (mode == "registers") options.memory = MemoryMode::Registers;
+        else if (mode == "tlb") options.memory = MemoryMode::Tlb;
+        else fail("invalid --memory mode");
+      } else if (flag == "--tlb-obj" && options.tlbObj.empty() && *argv[i+1])
+        options.tlbObj = argv[i+1];
+      else if (flag == "--jobs" && !hasJobs) {
+        options.jobs = positiveDecimal(argv[i+1]);
+        hasJobs = true;
+      } else if (flag == "--batch" && !options.cache.empty() && !options.batch)
         options.batch = positiveDecimal(argv[i+1]);
       else if (flag == "--max-new" && options.batch && !options.maxNew && !options.maxFunctions)
         options.maxNew = positiveDecimal(argv[i+1]);
@@ -493,7 +787,9 @@ int main(int argc, char **argv) {
     auto guest = readInput(argv[1], 1ull << 30);
     auto map = readInput(argv[2], 3u << 20);
     options.budget.check("parse", (guest->getBufferSize() + map->getBufferSize() + 1023) / 1024);
-    auto image = parse(guest->getBuffer(), map->getBuffer(), options.budget);
+    std::vector<std::tuple<uint64_t, uint64_t, uint64_t>> execSegs;
+    auto image = parse(guest->getBuffer(), map->getBuffer(), options.budget,
+                       options.memory, execSegs);
     if (verify) {
       const auto triple = targetTriple(argv[3]);
       if (prefix) {
@@ -504,7 +800,11 @@ int main(int argc, char **argv) {
         image.units.resize(n);
       }
       orderForPublication(image);
-      verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), triple.getArch() == Triple::aarch64, image);
+      auto libBytes = readInput(argv[4], 512ull << 20);
+      if (verifyTlb)
+        verifyStrippedLibrary(libBytes->getBuffer(), triple.getArch() == Triple::aarch64, image, true);
+      else
+        verifyLibrary(libBytes->getBuffer(), triple.getArch() == Triple::aarch64, image);
       return 0;
     }
     Progress progress;
@@ -513,13 +813,13 @@ int main(int argc, char **argv) {
              << " pending=" << image.units.size() - progress.published << "\n";
       auto elapsed = std::chrono::steady_clock::now() - start;
       errs() << "target=" << argv[3] << " guest=" << image.guestHash
-             << " translator=" << LIFT_BUILD << " workers=1 elapsed_ms="
+             << " translator=" << LIFT_BUILD << " workers=" << options.jobs << " elapsed_ms="
              << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
              << " self_peak_kib=" << peakKiB(RUSAGE_SELF)
              << " linker_peak_kib=" << peakKiB(RUSAGE_CHILDREN) << "\n";
     };
     try {
-      translate(image, argv[3], argv[4], options, progress);
+      translate(image, argv[3], argv[4], options, progress, guest->getBuffer(), execSegs);
     } catch (...) {
       report();
       throw;

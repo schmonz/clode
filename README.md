@@ -30,6 +30,14 @@ This repo contains no Anthropic code, only a tool that, by request:
 (If your host is Node-compatible and you want that runtime instead,
 `clode build naude` writes `naude`, replacing steps 4 and 5 with an embedded Node interpreter.)
 
+## Running newer upstream releases (`baude`)
+
+`clode install` links `~/.local/bin/claude` to `clode` (or invoke `clode run`).
+On hosts without a native Claude Code binary, it fetches upstream
+`linux-x64-musl` `claude`, wraps it with a patched
+[Blink](https://github.com/jart/blink) emulator as a single `baude` executable,
+and runs it. Ordinary releases do not yet ship pre-translated speed-up libraries.
+
 ## Runtime dependencies
 
 For day-to-day `quaude` tool use:

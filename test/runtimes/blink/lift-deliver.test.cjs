@@ -7,8 +7,9 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
 const sha = data => createHash('sha256').update(data).digest('hex');
+const NO_POSIX = process.platform === 'win32' ? 'POSIX-only lift tooling (uid/mode 0700 checks)' : false;
 
-test('private mirror delivers only checked numeric maps', async t => {
+test('private mirror delivers only checked numeric maps', { skip: NO_POSIX }, async t => {
   const { mirror, receive } = require('../../../tools/lift/deliver.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'deliver-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -47,7 +48,7 @@ test('private mirror delivers only checked numeric maps', async t => {
   assert.equal(fs.readFileSync(output, 'utf8'), map);
 });
 
-test('a background miss fetches its map before translating and releases a failed request', async t => {
+test('a background miss fetches its map before translating and releases a failed request', { skip: NO_POSIX }, async t => {
   const { schedule, worker } = require('../../../tools/lift/background.cjs');
   const { choose } = require('../../../tools/lift/switch.cjs');
   const { mirror } = require('../../../tools/lift/deliver.cjs');
@@ -99,7 +100,7 @@ test('update checks the exact staged version and digest before allowing a new in
   await assert.rejects(ensureMap(version, sha('other'), env), /no tested map/);
 });
 
-test('local background staging requires a matching released guest and a validated map', async t => {
+test('local background staging requires a matching released guest and a validated map', { skip: NO_POSIX }, async t => {
   const { schedule, worker } = require('../../../tools/lift/background.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'local-map-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -152,7 +153,7 @@ test('local background staging requires a matching released guest and a validate
   assert.equal(fs.readFileSync(file, 'utf8'), map);
 });
 
-test('delivery carries only verified older hints before testing the current map', async t => {
+test('delivery carries only verified older hints before testing the current map', { skip: NO_POSIX }, async t => {
   const { deliver } = require('../../../tools/lift/deliver.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'prior-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

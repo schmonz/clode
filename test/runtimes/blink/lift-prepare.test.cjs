@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const NO_POSIX = process.platform === 'win32' ? 'POSIX-only lift tooling (mode 0700 checks)' : false;
 
-test('the local map producer returns only validated numeric rows and cleans every stage', async t => {
+test('the local map producer returns only validated numeric rows and cleans every stage', { skip: NO_POSIX }, async t => {
   const { prepare } = require('../../../tools/lift/prepare.cjs');
   const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'prepare-test-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));

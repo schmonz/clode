@@ -15,22 +15,34 @@ template <typename T> static T checked(Expected<T> result) {
 
 // Check our own linker output before publication. Blink independently
 // validates every library at load time.
-void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
+static void verifyImpl(StringRef bytes, bool arm, const Image &image,
+                       bool requireSymtab, bool allowExtraResumes = false) {
   constexpr uint64_t limit = 512ull << 20;
-  if (bytes.size() > limit || !bytes.starts_with("\177ELF\2\1")) fail("expected ELF64");
+  const uint64_t fileLimit = (requireSymtab && image.memory == MemoryMode::Tlb)
+                                 ? (768ull << 20)
+                                 : limit;
+  if (bytes.size() > fileLimit || !bytes.starts_with("\177ELF\2\1")) fail("expected ELF64");
   auto elf = checked(object::ELF64LEFile::create(bytes));
   auto &header = elf.getHeader();
   if (header.e_type != ELF::ET_DYN ||
       header.e_machine != (arm ? ELF::EM_AARCH64 : ELF::EM_X86_64))
     fail("wrong library target");
   auto ph = checked(elf.program_headers());
+  uint64_t minLo = UINT64_MAX, maxHi = 0;
   for (auto &p : ph) {
     if (p.p_type != ELF::PT_LOAD) continue;
     if (p.p_vaddr > limit || p.p_memsz > limit - p.p_vaddr ||
         p.p_filesz > p.p_memsz || p.p_offset > bytes.size() ||
         p.p_filesz > bytes.size() - p.p_offset)
       fail("invalid mapped library size");
+    uint64_t lo = p.p_vaddr & ~65535ull;
+    uint64_t hi = (p.p_vaddr + p.p_memsz + 65535ull) & ~65535ull;
+    if (hi > limit) fail("invalid mapped library size");
+    minLo = std::min(minLo, lo);
+    maxHi = std::max(maxHi, hi);
   }
+  if (minLo == UINT64_MAX || maxHi <= minLo || maxHi - minLo > limit)
+    fail("invalid mapped library size");
   auto view = [&](uint64_t va, uint64_t size, unsigned flags) -> StringRef {
     for (auto &p : ph) {
       if (p.p_type != ELF::PT_LOAD || va < p.p_vaddr || p.p_flags != flags) continue;
@@ -98,7 +110,8 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
       if (!sym.st_name) continue;
       if (sym.st_shndx == ELF::SHN_UNDEF) fail("unresolved reference");
       auto name = checked(sym.getName(names));
-      if (s.sh_type == ELF::SHT_DYNSYM && name == "lift_lib") {
+      if (s.sh_type == ELF::SHT_DYNSYM) {
+        if (name != "lift_lib") fail("unexpected exported symbol");
         if (base || sym.st_size != sizeof(LiftLib2)) fail("bad descriptor symbol");
         base = sym.st_value;
       }
@@ -115,9 +128,13 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   auto descriptor = view(base, sizeof(LiftLib2), ELF::PF_R | ELF::PF_W);
   auto word = [&](unsigned off) { return read32le(descriptor.data() + off); };
   auto bits = word(12);
+  const uint32_t expectedKind =
+      image.memory == MemoryMode::Tlb ? LIFT_MEMORY_TLB : LIFT_MEMORY_REGISTERS;
   if (word(0) != LIFT_MAGIC || word(4) != LIFT_ABI_IDENTIFIED ||
-      word(8) != LIFT_MEMORY_REGISTERS || !bits || bits > 24 ||
-      !word(16) || word(16) > image.blocks.size() || word(16) > 65536 || word(20) != image.id.size() ||
+      word(8) != expectedKind || !bits || bits > 24 ||
+      !word(16) || word(16) > 65536 ||
+      (image.memory == MemoryMode::Registers && word(16) > image.blocks.size()) ||
+      word(20) != image.id.size() ||
       read64le(descriptor.data() + 24) || read64le(descriptor.data() + 32) != image.idaddr ||
       descriptor.drop_front(64) != fromHex(image.guestHash + image.mapHash + LIFT_BUILD))
     fail("wrong library identity or layout");
@@ -133,13 +150,44 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   auto slots = view(table, count * 8ull, ELF::PF_R);
   auto ranges = view(pointer(56), word(16) * 16ull, ELF::PF_R);
   size_t used = 0;
-  for (unsigned i = 0; i < count; ++i)
-    if (read32le(slots.data() + i * 8)) ++used;
+  for (unsigned i = 0; i < count; ++i) {
+    uint32_t pc = read32le(slots.data() + i * 8);
+    if (!pc) continue;
+    ++used;
+    if (allowExtraResumes) {
+      auto it = std::upper_bound(
+          image.units.begin(), image.units.end(), pc,
+          [](uint32_t p, const Unit &u) { return p < u.region.end; });
+      if (it == image.units.end() || pc < it->region.pc)
+        fail("dispatch slot outside function ranges");
+      auto delta = int32_t(read32le(slots.data() + i * 8 + 4));
+      view(table + delta, 1, ELF::PF_R | ELF::PF_X);
+    }
+  }
   size_t expected = 0;
-  for (auto &b : image.blocks) expected += b.entry;
-  if (used != expected || functions.size() != expected || used >= count) fail("wrong entry count");
-  // Walk the linked ranges independently. No merged range may
-  // bridge a gap between eligible units or omit a fallback byte.
+  std::map<uint32_t, bool> uniqueTargets;
+  for (auto &b : image.blocks) {
+    if (!b.entry) continue;
+    ++expected;
+    uniqueTargets[b.target ? b.target : b.pc] = true;
+  }
+  if ((allowExtraResumes ? used < expected : used != expected) || used >= count ||
+      (requireSymtab && functions.size() != uniqueTargets.size()))
+    fail("wrong entry count");
+  // Independently verify linked ranges are strictly non-empty, disjoint, and
+  // strictly ascending, and match image.units coverage.
+  {
+    auto rcheck = ranges;
+    uint64_t prevHi = 0;
+    while (!rcheck.empty()) {
+      uint64_t lo = read64le(rcheck.data());
+      uint64_t hi = read64le(rcheck.data() + 8);
+      if (lo >= hi || (prevHi && prevHi > lo))
+        fail("unordered or overlapping invalidation range");
+      prevHi = hi;
+      rcheck = rcheck.drop_front(16);
+    }
+  }
   size_t covered = 0;
   while (!ranges.empty()) {
     if (covered == image.units.size() ||
@@ -154,17 +202,19 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   }
   if (covered != image.units.size()) fail("incomplete invalidation coverage");
   for (auto &b : image.blocks) {
-    auto value = values.find("value_" + instance(b.pc));
-    auto op = binding(b);
-    if (op.hasSlot()) {
-      if (value == values.end() || value->second.size != op.slotSize() ||
-          value->second.address % op.slotSize()) fail("wrong instance binding");
-      auto data = view(value->second.address, op.slotSize(), ELF::PF_R).data();
-      if ((op.slotSize() == 8 ? read64le(data) : read32le(data)) != op.value)
-        fail("wrong instance binding");
-      values.erase(value);
-    } else if (value != values.end()) {
-      fail("unexpected instance binding");
+    if (image.memory == MemoryMode::Registers) {
+      auto value = values.find("value_" + instance(b.pc));
+      auto op = binding(b);
+      if (op.hasSlot()) {
+        if (value == values.end() || value->second.size != op.slotSize() ||
+            value->second.address % op.slotSize()) fail("wrong instance binding");
+        auto data = view(value->second.address, op.slotSize(), ELF::PF_R).data();
+        if ((op.slotSize() == 8 ? read64le(data) : read32le(data)) != op.value)
+          fail("wrong instance binding");
+        values.erase(value);
+      } else if (value != values.end()) {
+        fail("unexpected instance binding");
+      }
     }
     if (!b.entry) continue;
     unsigned i = b.pc * 0x9e3779b1u >> (32 - bits);
@@ -173,9 +223,22 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
       i = (i + 1) & (count - 1);
     }
     auto delta = int32_t(read32le(slots.data() + i * 8 + 4));
-    auto fn = functions.find("block_" + instance(b.pc));
-    if (fn == functions.end() || table + delta != fn->second) fail("wrong block target");
-    view(fn->second, 1, ELF::PF_R | ELF::PF_X);
+    uint64_t destAddr = table + delta;
+    if (requireSymtab) {
+      uint32_t targetPc = b.target ? b.target : b.pc;
+      auto fn = functions.find("block_" + instance(targetPc));
+      if (fn == functions.end() || destAddr != fn->second) fail("wrong block target");
+    }
+    view(destAddr, 1, ELF::PF_R | ELF::PF_X);
   }
-  if (!values.empty()) fail("unexpected instance binding");
+  if (image.memory == MemoryMode::Registers && !values.empty()) fail("unexpected instance binding");
+}
+
+void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
+  verifyImpl(bytes, arm, image, true);
+}
+
+void verifyStrippedLibrary(StringRef bytes, bool arm, const Image &image,
+                           bool allowExtraResumes) {
+  verifyImpl(bytes, arm, image, false, allowExtraResumes);
 }

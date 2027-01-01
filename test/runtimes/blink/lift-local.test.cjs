@@ -6,6 +6,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const sha = v => createHash('sha256').update(v).digest('hex');
+const NO_POSIX = process.platform === 'win32' ? 'POSIX-only lift tooling (uid/mode 0700 checks)' : false;
 
 test('checkout lift accepts --for and requires local inputs', () => {
   const run = (...args) => spawnSync(process.execPath, ['scripts/stage0.mjs', 'lift', ...args], { encoding: 'utf8' });
@@ -17,7 +18,7 @@ test('checkout lift accepts --for and requires local inputs', () => {
   assert.match(missing.stderr, /requires --guest/);
 });
 
-test('private translation exports a complete verified snapshot once', t => {
+test('private translation exports a complete verified snapshot once', { skip: NO_POSIX }, t => {
   const { local } = require('../../../tools/lift/local.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-local-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -63,7 +64,7 @@ test('private translation exports a complete verified snapshot once', t => {
   assert.equal(fs.readFileSync(out, 'utf8'), 'mine');
 });
 
-test('a trusted export digest binds the target, guest, map, translator and exact copy', t => {
+test('a trusted export digest binds the target, guest, map, translator and exact copy', { skip: NO_POSIX }, t => {
   const { acceptTransfer, describe, completed, finish } = require('../../../tools/lift/switch.cjs');
   const { local } = require('../../../tools/lift/local.cjs');
   const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'transfer-'));
