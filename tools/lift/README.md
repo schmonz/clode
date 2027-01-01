@@ -468,6 +468,16 @@ ordinarily. Set CLODE_LIFT_LATEST=1 to consider only the newest version.
 CLODE_LIFT=0 disables translation. Explicit BLINK_LIFT or BAUDE_MEMORY
 settings take precedence. The experiment retains the working and pending inputs while enabled.
 
+For a verified local selection, the checkout launcher gives Blink a private
+`guest.id` file beside the selected library. Early and complete copies have
+separate caches. On a hit Blink trusts the cached digest of the unpacked
+guest, including the earlier interpreter edit checks. This requires trusted
+private storage with reliable file identity and modification timestamps.
+The launcher still checks the input and library digests on each selection.
+Set `CLODE_LIFT_VERIFY=1` to force Blink to verify the guest again without
+reading or updating the cache. An explicit `BLINK_LIFT_ID_CACHE` overrides
+the path. An empty value disables caching.
+
 Set CLODE_LIFT_BACKGROUND=1 to prepare the newest installed input on a
 user launch when a matching staged map exists. On a shared build host,
 set CLODE_LIFT_SCHEDULER to the absolute path of big-job before enabling

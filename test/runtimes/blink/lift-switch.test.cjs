@@ -126,7 +126,9 @@ test('first batch serves a fresh install and never displaces an older completed 
   let queued;
   const resume = () => launchChoice([next], { CLODE_LIFT_BACKGROUND: '1' },
     opts, v => { queued = v; });
-  assert.ok(resume().partial);
+  const early = resume();
+  assert.ok(early.partial);
+  assert.equal(early.env.BLINK_LIFT_ID_CACHE, path.join(path.dirname(early.env.BLINK_LIFT), 'guest.id'));
   assert.equal(queued, next);
   queued = undefined;
   const complete = (flags, run, prefix) => {
@@ -139,6 +141,14 @@ test('first batch serves a fresh install and never displaces an older completed 
   prepareBatches(next, opts, complete);
   assert.equal(choose(versions, opts).selected, next);
   assert.ok(!choose(versions, opts).partial);
-  assert.equal(resume().selected, next);
+  const ready = resume();
+  assert.equal(ready.selected, next);
+  assert.equal(ready.env.BLINK_LIFT_ID_CACHE, path.join(path.dirname(ready.env.BLINK_LIFT), 'guest.id'));
+  assert.notEqual(ready.env.BLINK_LIFT_ID_CACHE, early.env.BLINK_LIFT_ID_CACHE);
+  for (const override of ['', path.join(tmp, 'custom')]) {
+    const choice = launchChoice([next], { BLINK_LIFT_ID_CACHE: override }, opts);
+    assert.ok(!Object.hasOwn(choice.env, 'BLINK_LIFT_ID_CACHE'));
+  }
+  assert.equal(launchChoice([next], {}, { ...opts, disabled: true }), null);
   assert.equal(queued, undefined);
 });
