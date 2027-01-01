@@ -34,6 +34,7 @@ function schedule(v, opts, start = spawn) {
     if (fs.existsSync(path.join(opts.stage, v.version + '-' + digest + '.map')) ||
         !fs.existsSync(path.join(opts.build, 'translator.manifest'))) return false;
     if (opts.source) sourceURL(opts.source);
+    privateDir(path.resolve(opts.stage));
     info = { root, fetchDigest: digest };
   }
   if (!info.fetchDigest && completed(info)) return false;

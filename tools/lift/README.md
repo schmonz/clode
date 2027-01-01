@@ -2,8 +2,27 @@
 
 This experimental tool turns a small numeric map and a static x86-64 ELF
 guest into an ABI 2 library. It exercises the page-table handoff in Blink.
-Keep the resulting library and input guest local. Private map building is available on Linux x64. Packaging in the
-shipped executable and release integration remain outstanding.
+Keep the resulting library and input guest local. Private map building is available on Linux x64. The installed launcher can use a separately provisioned translator or a
+verified local import. The translator itself is not bundled.
+
+## Installed launcher
+
+On Linux and NetBSD amd64 or arm64, the launcher looks under the clode data
+directory for a user-owned `lift/` directory with three subdirectories.
+
+- `translator/` holds the matching `translator.manifest` and, for builds, an executable `lift-tool`.
+- `stage/` holds tested maps named `VERSION-GUEST_SHA256.map`. Use mode 0700 for background map acquisition.
+- `work/` is the private build and receipt cache. Use mode 0700.
+
+Keep the kit private and unwritable by other users. With a matching kit and
+map, an ordinary baude launch schedules the newest version in the background.
+The launch can proceed under emulation. The launcher accepts an early verified
+batch while the full build runs. Without a local tool, a receiver can use a
+complete verified import with its matching manifest and map.
+
+Use `CLODE_LIFT=0` to disable translation or `CLODE_LIFT_BACKGROUND=0` to
+disable new builds. Full digest checks are the default. The checkout-only
+`lift` command remains separate from the installed launcher.
 
 ## Build
 

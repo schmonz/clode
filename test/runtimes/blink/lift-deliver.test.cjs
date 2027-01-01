@@ -70,6 +70,11 @@ test('a background miss fetches its map before translating and releases a failed
     return { once() {}, unref() {} };
   };
   assert.throws(() => schedule(v, { ...opts, source: 'https://user:secret@example.invalid' }, spawn), /HTTPS/);
+  fs.mkdirSync(opts.stage);
+  fs.chmodSync(opts.stage, 0o755);
+  assert.throws(() => schedule(v, opts, spawn), /private/);
+  assert.equal(request, undefined);
+  fs.rmdirSync(opts.stage);
   assert.ok(schedule(v, opts, spawn));
   await assert.rejects(worker(request, undefined, opts.source), /ENOENT/);
   assert.ok(schedule(v, opts, spawn));
