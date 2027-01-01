@@ -626,6 +626,22 @@ normal incremental translation follows. Configure CLODE_LIFT_SCHEDULER
 on shared machines. This option only covers installed inputs. Updates
 can still wait for a missing map while an older input is available.
 
+### Timing a translated checkout launch
+
+Use a complete, trusted local translation of the pinned baude guest.
+Set `CLODE_LIFT_WORK`, `CLODE_LIFT_BUILD` and `CLODE_LIFT_STAGE` as for
+selection. For the trusted storage experiment, also set
+`CLODE_LIFT_TRUST_STAT=1` under the conditions above. In a quiet slot run
+`node tools/lift/bench-launch.cjs BLINK_BUILT GUEST 7`.
+
+The benchmark prechecks the installed translation, creates a temporary
+logged-out home, primes the checkout launcher once and times seven
+`claude -p hello` invocations. It checks automatic page table selection,
+the library path and progress on the first accepting thread. It reports
+wall time and Blink's identity cache decision per invocation. The median
+excludes the priming run and includes every subsequent run, including
+cache misses. These times cover startup to the logged-out response.
+
 ### Translated soak
 
 To test a trusted library generated locally for the exact baude pin,

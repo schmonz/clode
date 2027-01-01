@@ -9,12 +9,13 @@ const { performance } = require('node:perf_hooks');
 const { read, withBaude, workload } = require('./record.cjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
-function checkSelection(log, lib, label = 'soak') {
+function checkSelection(log, lib, label = 'soak', automatic = false) {
   const lines = log.split('\n');
   const memory = lines.filter(l => / memory: (direct|page table)/.test(l));
   const selection = lines.filter(l => l.includes(' lift: '));
   const mismatch = () => { throw new Error(label + ' selection mismatch'); };
-  if (memory.length !== 1 || !memory[0].endsWith(' memory: page table (asked for)')) mismatch();
+  const reason = automatic ? 'page-table library' : 'asked for';
+  if (memory.length !== 1 || !memory[0].endsWith(' memory: page table (' + reason + ')')) mismatch();
   if (lib === null) {
     if (selection.length) mismatch();
     return;
@@ -33,17 +34,25 @@ function checkSelection(log, lib, label = 'soak') {
 
 // A child may also accept the library. Only the first accepting thread
 // can satisfy the prompt gate, and a same-PC handoff makes no progress.
-function checkSoak(log, lib, label) {
-  const initial = checkSelection(log, lib, label);
+function checkSoak(log, lib, label, automatic = false) {
+  const initial = checkSelection(log, lib, label, automatic);
   const pc = '(0|[1-9a-f][0-9a-f]{0,15})';
   const step = new RegExp('^I[0-9T:.-]*:blink/lift\\.c:[0-9]+:' + initial + ' lift-trace: ' + pc + ' ' + pc + '$');
   let loaded = false;
   for (const line of log.split('\n')) {
     if (line.includes(' lift: using ')) loaded = true;
     const match = loaded && step.exec(line);
-    if (match && match[1] !== match[2]) return;
+    if (match && match[1] !== match[2]) return initial;
   }
   throw new Error(label + ' missing translated progress');
+}
+
+function checkLaunch(log, lib, label) {
+  const initial = checkSoak(log, lib, label, true);
+  const timing = new RegExp('^I[0-9T:.-]*:blink/lift\\.c:[0-9]+:' + initial +
+    ' lift-time: .* id_cache=(off|miss|hit|bypass) ', 'm').exec(log);
+  if (!timing) throw new Error(label + ' missing initial translation timing');
+  return timing[1];
 }
 
 async function compare(build, file, digest, version, list, manifest, library, run = spawnSync) {
@@ -77,7 +86,7 @@ async function compare(build, file, digest, version, list, manifest, library, ru
   });
 }
 
-module.exports = { compare, checkSelection, checkSoak };
+module.exports = { compare, checkSelection, checkSoak, checkLaunch };
 if (require.main === module) {
   const args = process.argv.slice(2);
   if (args.length !== 7) {

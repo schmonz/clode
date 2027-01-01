@@ -97,3 +97,18 @@ test('a translated soak needs progress from the selected library', () => {
   assert.throws(() => checkSoak(mode + use + step + 'I: lift: dropped: code changed\n', lib, 'run 4'),
     /run 4.*selection/);
 });
+
+test('a translated launcher benchmark requires automatic selection and initial-thread timing', () => {
+  const { checkLaunch, checkSoak } = require('../../../tools/lift/check.cjs');
+  const lib = '/tmp/private/library.so';
+  const mode = 'I: memory: page table (page-table library)\n';
+  const log = 'I:blink/lift.c:61:71 lift-time: open_ms=123 exec_ms=8 exec_mode=mprotect identify_ms=0 id_cache=hit load_ms=0\n' +
+    'I:blink/lift.c:870:71 lift: using ' + lib + '\n' +
+    'I:blink/lift.c:1076:71 lift-trace: 1af 201\n';
+  assert.equal(checkLaunch(mode + log, lib, 'prompt'), 'hit');
+  assert.throws(() => checkSoak(mode + log, lib, 'prompt'), /selection/);
+  assert.throws(() => checkLaunch(mode.replace('page-table library', 'asked for') + log, lib, 'prompt'), /selection/);
+  assert.throws(() => checkLaunch(mode + log.replace(':61:71', ':61:72'), lib, 'prompt'), /timing/);
+  assert.throws(() => checkLaunch(mode + log.replace('1af 201', '1af 1af'), lib, 'prompt'), /progress/);
+  assert.throws(() => checkLaunch(mode + log + 'I: lift: dropped: code changed\n', lib, 'prompt'), /selection/);
+});
