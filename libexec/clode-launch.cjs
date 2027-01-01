@@ -118,9 +118,95 @@ function refuseInput(file, found) {
     + 'Remove it, then run `clode update` to fetch the musl build';
 }
 
-function defaultBlobulateInputs(env) {
-  const root = path.join(clodeDataDir(env), 'blink');
-  return { blink: path.join(root, 'blink'), loader: path.join(root, 'musl', 'lib', 'ld-musl-x86_64.so.1') };
+// Paths relative to scripts/build-blink.sh's output. Only these files may
+// travel with a native builder. Build logs and private translations stay out.
+const BLINK_BUNDLE_FILES = Object.freeze([
+  'blink', 'LICENSE.blink', 'musl/lib/ld-musl-x86_64.so.1', 'musl/LICENSE.musl',
+]);
+
+function kitHash(bytes) {
+  return require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+}
+
+// Wrapper dispatch only needs the current kit's name, without extraction.
+// The builder manifest has already been verified by quaude-bootstrap.
+function blinkKitId(vfs) {
+  if (vfs?.manifest?.role !== 'builder') return null;
+  const names = BLINK_BUNDLE_FILES.map(file => 'blink/' + file);
+  const members = vfs.manifest.members || {};
+  if (!names.some(name => members[name] || vfs.files.has(name))) return null;
+  return kitHash(names.map(name => {
+    const digest = members[name]?.sha256;
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('clode: embedded ' + name + ' failed integrity check');
+    return digest;
+  }).join(':'));
+}
+
+function baudeOutputDir(env, vfs = globalThis.__quaudeVFS) {
+  const base = path.join(clodeDataDir(env), 'baude');
+  const kit = blinkKitId(vfs);
+  return kit ? path.join(base, kit) : base;
+}
+
+function checkOutputDir(dir, create) {
+  if (create) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(dir, { throwIfNoEntry: false });
+  if (st && (!st.isDirectory() || (typeof process.getuid === 'function' &&
+      (st.uid !== process.getuid() || (st.mode & 0o002)))))
+    throw new Error('clode: unsafe baude output directory ' + dir);
+}
+
+function embeddedBlink(env = process.env, vfs = globalThis.__quaudeVFS) {
+  const id = blinkKitId(vfs);
+  if (!id) return null;
+  const kit = BLINK_BUNDLE_FILES.map(file => {
+    const name = 'blink/' + file;
+    const data = vfs.files.get(name);
+    const expected = vfs.manifest.members[name];
+    if (!data?.length || data.length !== expected.len || kitHash(data) !== expected.sha256)
+      throw new Error('clode: embedded ' + name + ' failed integrity check');
+    return { file, data, digest: expected.sha256, mode: path.basename(file).startsWith('LICENSE.') ? 0o600 : 0o700 };
+  });
+
+  // A shared home can see builders from several hosts. A digest names an
+  // immutable set so a second builder cannot swap Blink out under a launch.
+  const dataDir = clodeDataDir(env);
+  const base = path.join(dataDir, 'blink-bundles');
+  const root = path.join(base, id);
+  const uid = process.getuid();
+  // Match baudeShellPrefix's ownership rule for the user's data directory.
+  for (const dir of [dataDir, base, root, path.join(root, 'musl'), path.join(root, 'musl', 'lib')]) {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const st = dir === dataDir ? fs.statSync(dir) : fs.lstatSync(dir);
+    if (!st.isDirectory() || st.uid !== uid || (st.mode & (dir === dataDir ? 0o002 : 0o077)))
+      throw new Error('clode: unsafe Blink cache directory ' + dir);
+  }
+  // Publish only verified bytes, via same-filesystem rename. A concurrent
+  // launcher preparing this exact kit can only publish the same bytes.
+  for (const { file, data, digest, mode } of kit) {
+    const dest = path.join(root, file);
+    const st = fs.lstatSync(dest, { throwIfNoEntry: false });
+    if (st) {
+      if (!st.isFile() || st.uid !== uid) throw new Error('clode: unsafe Blink cache file ' + dest);
+      if ((st.mode & 0o7777) === mode && st.size === data.length && kitHash(fs.readFileSync(dest)) === digest)
+        continue;
+    }
+    const tmp = fs.mkdtempSync(path.join(root, '.write-'));
+    try {
+      const staged = path.join(tmp, 'member');
+      fs.writeFileSync(staged, data, { mode, flag: 'wx' });
+      fs.chmodSync(staged, mode);
+      if (kitHash(fs.readFileSync(staged)) !== digest) throw new Error('clode: bad Blink cache write ' + dest);
+      fs.renameSync(staged, dest);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+  return blobulateInputs(root);
+}
+
+function blobulateInputs(root) {
+  return { root, blink: path.join(root, 'blink'), loader: path.join(root, 'musl', 'lib', 'ld-musl-x86_64.so.1') };
 }
 
 // The checkout translator selects by digest, so its packaged version
@@ -135,7 +221,7 @@ function blobulatedFrom(out, { blink, loader, claude, verifyPayload, hash = payl
 }
 
 // The executable to run for `versionPath` on `route`. The floor is checked first, before anything is written.
-// baude route: blobulates into `${clodeDataDir}/baude/<version>`, once per version and Blink: an existing output is
+// baude route: blobulates into `${clodeDataDir}/baude/[<kit>/]<version>`, once per version and Blink: an existing output is
 // reused only when it was blobulated from the Blink there now, and from inputs of the sizes there now
 // (blobulatedFrom), so a rebuilt Blink or a replaced input reaches every version at its next launch. (The blobulator
 // writes atomically, so an existing output is a complete one; replacing it leaves
@@ -155,14 +241,23 @@ async function prepare(versionPath, route, env = process.env, opts = {}) {
   if (route !== 'baude') throw new Error(`clode: unknown route ${JSON.stringify(route)}`);
   const wrong = (opts.checkInput || baudeInputProblem)(versionPath);
   if (wrong) throw new Error(wrong);
-  const def = defaultBlobulateInputs(env);
+  const bundled = !(opts.blink && opts.loader) && embeddedBlink(env, opts.vfs);
+  const def = bundled || blobulateInputs(path.join(clodeDataDir(env), 'blink'));
   const blink = opts.blink || def.blink;
   const loader = opts.loader || def.loader;
   for (const p of [blink, loader]) {
     if (!fs.existsSync(p)) throw new Error(`clode: baude needs ${p}, which does not exist (build it with scripts/build-blink.sh)`);
   }
-  const out = path.join(clodeDataDir(env), 'baude', version);
-  if (fs.existsSync(out) && blobulatedFrom(out, { blink, loader, claude: versionPath, verifyPayload: opts.verifyPayload, hash: opts.payloadHash })) return out;
+  const dir = baudeOutputDir(env, opts.vfs);
+  const out = path.join(dir, version);
+  if (bundled) {
+    checkOutputDir(path.dirname(dir), true);
+    checkOutputDir(dir, true);
+    const st = fs.lstatSync(out, { throwIfNoEntry: false });
+    if (st && (!st.isFile() || st.uid !== process.getuid() || (st.mode & 0o022)))
+      throw new Error('clode: unsafe cached baude ' + out);
+  }
+  if (fs.existsSync(out) && blobulatedFrom(out, { blink, loader, claude: versionPath, verifyPayload: !!bundled || opts.verifyPayload, hash: opts.payloadHash })) return out;
   fs.mkdirSync(path.dirname(out), { recursive: true });
   sweepDeadPartials(path.dirname(out), BLOBULATE_PARTIAL);
   await (opts.blobulate || blobulateBaude)({ blink, loader, claude: versionPath, version, out });
@@ -779,28 +874,39 @@ function baudeUnpackDir(env) {
 // another clode started since, which is unpacking now. So the cache is listed first, and only then `look.rescan()`
 // gives the inUse that judges each .tmp entry: whatever made a listed .tmp existed before the listing, so if it still
 // runs the rescan sees it, and if it does not, its .tmp is a leftover.
-function pruneUnpackCache(env, keep, look) {
+function pruneUnpackCache(env, keep, look, active) {
   const cache = baudeUnpackDir(env);
   if (!cache) return [];
   let entries;
   try { entries = fs.readdirSync(cache); } catch { return []; }
-  const bdir = path.join(clodeDataDir(env), 'baude');
-  let names = [];
-  try { names = fs.readdirSync(bdir); } catch (e) {
-    if (e.code !== 'ENOENT') throw new Error(`not pruning the baude unpack cache: cannot list ${bdir} (${e.message})`);
-  }
+  // An unpack cache is shared by all kits and the legacy flat layout.
+  // Count every holder, even if this host cannot execute its Blink.
+  const base = baudeOutputDir(env, null);
   const holders = new Map();
-  for (const n of names.filter(isVersion)) {
-    const p = path.join(bdir, n);
-    const t = readTrailerFromFile(p);
-    if (!t) {
-      throw new Error(`not pruning the baude unpack cache: ${p} is not a readable baude, so which unpacked payloads `
-        + 'are still wanted is unknown');
+  const dirs = [base];
+  for (const dir of dirs) {
+    checkOutputDir(dir, false);
+    let names;
+    try { names = fs.readdirSync(dir); } catch (e) {
+      if (dir === base && e.code === 'ENOENT') continue;
+      throw new Error(`not pruning the baude unpack cache: cannot list ${dir} (${e.message})`);
     }
-    holders.set(t.sha256, (holders.get(t.sha256) || []).concat(p));
+    for (const n of names) {
+      const p = path.join(dir, n);
+      if (dir === base && /^[0-9a-f]{64}$/.test(n)) dirs.push(p);
+      if (!isVersion(n)) continue;
+      const t = readTrailerFromFile(p);
+      if (!t) {
+        throw new Error(`not pruning the baude unpack cache: ${p} is not a readable baude, so which unpacked payloads `
+          + 'are still wanted is unknown');
+      }
+      holders.set(t.sha256, (holders.get(t.sha256) || []).concat(p));
+    }
   }
   let now = null;
-  const running = (p) => keep.includes(path.basename(p)) || keep.includes(p) || (now || (now = look.rescan()))(p);
+  // A local process scan cannot rule out a foreign kit still unpacking.
+  const running = p => path.dirname(p) !== active || keep.includes(path.basename(p)) ||
+    keep.includes(p) || (now || (now = look.rescan()))(p);
   let carried = null;
   const plan = [];
   for (const n of entries) {
@@ -833,8 +939,12 @@ function pruneUnpackCache(env, keep, look) {
 // scan comes before the first removal, so a failing one has removed nothing. The unpack cache's unfinished entries get
 // a scan of their own, made after the cache is listed (pruneUnpackCache); that one failing, or the unpack cache
 // failing closed, throws with its own message. `scan` replaces runningProcs (tests).
-function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {}) {
+function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs, vfs } = {}) {
   if (!env) throw new Error('clode: pruneVersions needs the launch environment (env)');
+  const active = baudeOutputDir(env, vfs);
+  const base = baudeOutputDir(env, null);
+  checkOutputDir(base, false);
+  if (active !== base) checkOutputDir(active, false);
   if (!inUse) {
     let procs = null;
     let scans = 0;
@@ -848,8 +958,8 @@ function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {})
     const scanned = (p) => current().runs(p) || current().runs(realOrSelf(p));
     const look = { rescan: () => { procs = null; current(); return scanned; }, payloads: () => current().payloads };
     try {
-      return pruneDir(dir, keep, scanned).concat(pruneDir(path.join(clodeDataDir(env), 'baude'), keep, scanned),
-        pruneUnpackCache(env, keep, look));
+      return pruneDir(dir, keep, scanned).concat(pruneDir(active, keep, scanned),
+        pruneUnpackCache(env, keep, look, active));
     } catch (e) {
       if (!e.scanFailed) throw e;
       if (scans > 1) throw new Error(`cannot tell which baudes are still unpacking (${e.message})`);
@@ -859,10 +969,10 @@ function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {})
   }
   const removed = pruneDir(dir, keep, inUse);
   // A baude outlives its upstream only while something runs it; it follows the same rule in its own dir.
-  return removed.concat(pruneDir(path.join(clodeDataDir(env), 'baude'), keep, inUse),
-    pruneUnpackCache(env, keep, { rescan: () => inUse, payloads: () => new Set() }));
+  return removed.concat(pruneDir(active, keep, inUse),
+    pruneUnpackCache(env, keep, { rescan: () => inUse, payloads: () => new Set() }, active));
 }
 
-module.exports = { validVersions, versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
+module.exports = { BLINK_BUNDLE_FILES, embeddedBlink, baudeOutputDir, validVersions, versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
   baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX, BAUDE_PKILL_GUARD, updateModeFor, isVersion,
   sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL, baudeInputProblem, baudeUnpackDir, runningProcs, psScan };

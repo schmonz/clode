@@ -29,8 +29,6 @@ function baseEnv(home) {
   const env = { ...process.env, HOME: home, DYLD_INSERT_LIBRARIES: '', CLODE_WATCH_DIR: path.join(home, 'watch') };
   for (const k of ['XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CLODE_STATE_ROOT', 'CLAUDE_CODE_PROCESS_WRAPPER',
     'DISABLE_UPDATES', 'CLODE_FORCE_ROUTE']) delete env[k];
-  // The baude route's opt-in (R13; machine-code-policy.cjs baudeRefusal). The route itself is injected by mkEntry.
-  env.CLODE_FORCE_ROUTE = 'baude';
   // Nowhere: a launch that finds nothing to run fails on the missing release root, never fetches the real upstream.
   env.CLODE_RELEASES_URL = 'file://' + path.join(home, 'no-releases');
   return env;

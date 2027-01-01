@@ -18,13 +18,13 @@ const { spawn } = require('node:child_process');
 const { clodeDataDir } = require('./clode-paths.cjs');
 // The one home of "is this an executable file" (X_OK does not answer that on Windows; test/windows-path-ratchet).
 const { isExecutableFile } = require('./path-lookup.cjs');
-const { routeMachineCode, BAUDE_PROVIDER, checkLauncherFloor, baudeRefusal } = require('./machine-code-policy.cjs');
+const { routeMachineCode, BAUDE_PROVIDER, checkLauncherFloor } = require('./machine-code-policy.cjs');
 const { detectUpstreamFormat } = require('./upstream-format.cjs');
 const { readTrailerFromFile, partialOwner } = require('./baude-blobulate.cjs');
 const update = require('./clode-update.cjs');
 const { downloadFile, sha256Of } = require('./clode-net.cjs');
 
-const { validVersions, versionsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions, updateModeFor, isVersion,
+const { validVersions, versionsDir, inputsDir, baudeOutputDir, selectVersion, prepare, launchEnv, pruneVersions, updateModeFor, isVersion,
   sweepDeadPartials, FETCH_PARTIAL, baudeUnpackDir } = require('./clode-launch.cjs');
 
 function realOrSelf(p) { try { return fs.realpathSync(p); } catch { return p; } }
@@ -131,13 +131,27 @@ function installClaudeLink({ env = process.env, self }) {
   return { status: 0, message: `clode: ${link} -> ${self}` };
 }
 
+// Only final outputs are wrapper targets. A partial can already be executable
+// and have a complete trailer while the blobulator is about to rename it.
+function baudeTrailer(file) {
+  const name = path.basename(file);
+  if (!isVersion(name) || checkLauncherFloor(name)) return null;
+  try {
+    if (!fs.lstatSync(file).isFile() || !isExecutableFile(file)) return null;
+    const trailer = readTrailerFromFile(file);
+    return trailer && trailer.version === name ? trailer : null;
+  } catch { return null; }
+}
+
 // The blobulated baude whose payload hashes to `sha`, or null.
-function baudeHolding(sha, env) {
-  const dir = path.join(clodeDataDir(env), 'baude');
+function baudeHolding(sha, dir) {
   let names;
-  try { names = fs.readdirSync(dir); } catch { return null; }
+  try {
+    if (fs.realpathSync(dir) !== dir) return null;
+    names = fs.readdirSync(dir);
+  } catch { return null; }
   for (const n of names) {
-    const t = readTrailerFromFile(path.join(dir, n));
+    const t = baudeTrailer(path.join(dir, n));
     if (t && t.sha256 === sha) return path.join(dir, n);
   }
   return null;
@@ -149,17 +163,25 @@ function baudeHolding(sha, env) {
 // Throws when the path is claude in the baude unpack cache and no blobulated baude holds that payload any more.
 function wrapperTarget(arg, env = process.env) {
   if (typeof arg !== 'string' || !path.isAbsolute(arg) || !isExecutableFile(arg)) return null;
+  // Check the argument itself before resolving a symlink to a valid output or payload.
+  try { if (!fs.lstatSync(arg).isFile()) return null; } catch { return null; }
   const real = realOrSelf(arg);
   const dir = path.dirname(real);
   const name = path.basename(real);
   if (dir === realOrSelf(versionsDir(env)) && isVersion(name)) return { kind: 'version', version: name, path: real };
-  if (dir === realOrSelf(path.join(clodeDataDir(env), 'baude'))) return { kind: 'baude', path: real };
+  // A shared home may have multiple Blink kits with the very same payload.
+  // Permit a relocated data root, but never follow a kit link to a different builder.
+  const data = clodeDataDir(env);
+  const outputs = path.join(realOrSelf(data), path.relative(data, baudeOutputDir(env)));
+  if (dir === outputs) {
+    return baudeTrailer(real) ? { kind: 'baude', path: real } : null;
+  }
   const sha = path.basename(dir);
   const cache = baudeUnpackDir(env);
   if (name === 'claude' && /^[0-9a-f]{64}$/.test(sha) && cache && path.dirname(dir) === realOrSelf(cache)) {
-    const baude = baudeHolding(sha, env);
+    const baude = baudeHolding(sha, outputs);
     if (!baude) throw new Error(`clode: ${arg} is a baude payload, but no blobulated baude in `
-      + `${path.join(clodeDataDir(env), 'baude')} holds it (sha256 ${sha})`);
+      + `${outputs} holds it (sha256 ${sha})`);
     return { kind: 'baude', path: baude };
   }
   return null;
@@ -184,7 +206,6 @@ async function fetchIntoVersions(env, ctx = {}) {
     download = downloadFile, stderr = process.stderr } = ctx;
   const pre = route(platform, arch, [BAUDE_PROVIDER], { env }).route;
   if (pre === 'compat') throw new Error('clode: the compat route is not in the first release');
-  if (pre === 'baude' && baudeRefusal(env)) throw new Error(baudeRefusal(env));
   const base = update.releasesUrl(env);
   const chan = update.resolveChannel(ctx.channel, env);
   const ver = await update.resolveVersion(chan, base, download);
@@ -358,15 +379,13 @@ function knownFormat(v, env, detect) {
   return kind;
 }
 
-// The executable to run for an on-disk version, and its route. The floor and the baude opt-in first: a refused
-// version is not read.
+// The executable to run for an on-disk version, and its route. Check the floor before reading the version.
 async function prepareVersion(v, c, lift) {
   const floor = checkLauncherFloor(v.version);
   if (floor) throw new Error(floor);
   // The bytes are already here, so the only manifest question routing asks (does it offer the baude provider) was
   // settled when they were fetched.
   const { route } = c.route(c.platform, c.arch, [BAUDE_PROVIDER], { env: c.env });
-  if (route === 'baude' && baudeRefusal(c.env)) throw new Error(baudeRefusal(c.env));
   knownFormat(v, c.env, c.detect);
   const exe = await prepare(v.path, route, c.env,
     { blink: c.blink, loader: c.loader, blobulate: c.blobulate, checkInput: c.checkInput,
@@ -412,10 +431,9 @@ async function runUpdate(ctx) {
 }
 
 // The route this host takes, asked the way prepareVersion asks it (the baude provider assumed offered: whether the
-// manifest offers it is fetchIntoVersions' question). The baude opt-in is enforced here too, before anything is read.
+// manifest offers it is fetchIntoVersions' question).
 function hostRoute(c) {
   const { route } = c.route(c.platform, c.arch, [BAUDE_PROVIDER], { env: c.env });
-  if (route === 'baude' && baudeRefusal(c.env)) throw new Error(baudeRefusal(c.env));
   return route;
 }
 
@@ -457,7 +475,7 @@ async function launch(args, ctx) {
     if (target) {
       rest = args.slice(1);
       if (target.kind === 'baude') {
-        if (baudeRefusal(c.env)) throw new Error(baudeRefusal(c.env));
+        if (hostRoute(c) !== 'baude') throw new Error('clode: baude self-spawn requires the baude route');
         exe = target.path;
         route = 'baude';
       } else {

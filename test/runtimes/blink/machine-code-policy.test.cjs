@@ -4,7 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../../guard.cjs');
-const { routeMachineCode, LAUNCHER_FLOOR, checkLauncherFloor, baudePin, baudeRefusal } = require('../../../libexec/machine-code-policy.cjs');
+const { routeMachineCode, LAUNCHER_FLOOR, checkLauncherFloor, baudePin } = require('../../../libexec/machine-code-policy.cjs');
 
 const ALL = ['linux-x64', 'linux-x64-musl', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'win32-arm64'];
 
@@ -78,44 +78,24 @@ test('route: CLODE_FORCE_ROUTE=baude still needs linux-x64-musl in the manifest;
     /CLODE_FORCE_ROUTE=compat/);
 });
 
-test('baudeRefusal (R13): the baude route is opt-in; the refusal says what is unproven and ends with the opt-in', () => {
-  const msg = baudeRefusal({});
-  assert.match(msg, /^clode: /);
-  assert.doesNotMatch(msg, /overlay/, 'the overlay is gone (plan 2a task 2); the refusal no longer names it');
-  assert.match(msg, /not validated for real work yet/);
-  assert.doesNotMatch(msg, /crash or hang|is broken/, 'the old plan-2a-era claims are false at the gate');
-  // Plan 2c Task 8, plan 2d Task 5 and plan 2e Task 5: an idle daemon through clode's wrapper is measured on both
-  // arm64 hosts, NetBSD 11 amd64 and OpenBSD 8.0 amd64, nothing more.
-  assert.match(msg, /Claude's self-spawn \(its background daemon, respawn\) through clode is measured only as far as an idle daemon starting on Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8\.0 amd64,/);
-  assert.match(msg, /runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8\.0 amd64, but/,
-    'it names the hosts the gate was measured on, and no more: plan 2e Task 7 gave OpenBSD 8.0 amd64 its N=100 soak');
-  assert.match(msg, /To run it anyway, set CLODE_FORCE_ROUTE=baude$/);
-  assert.strictEqual(baudeRefusal({ CLODE_FORCE_ROUTE: 'baude' }), null);
-  // The verdict stays pure: a host upstream does not build for still routes to baude; the launcher does the gating.
-  assert.strictEqual(routeMachineCode('freebsd', 'x64', ALL, { env: {} }).route, 'baude');
-});
-
-// Plan 2d Task 6: the one-shot `claude -p` host list is the same in the refusal, `clode help` (cli-surface's
-// CLODE_FORCE_ROUTE doc) and man/clode.1, so the three cannot drift apart when a host gains its N=100 soak.
-// A guard: read() resolves the three real surfaces, scan() is pure, control() is a man page that lags a host.
+// The one-shot host list stays in sync between help and man/clode.1 as more hosts pass the soak.
 const HOSTS = 'Linux x64, Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8.0 amd64';
 guardTests(defineGuard({
-  name: 'one-shot-claude-p-host-list-in-refusal-help-and-man',
+  name: 'one-shot-claude-p-host-list-in-help-and-man',
   read() {
     const { SURFACE } = require('../../../libexec/cli-surface.cjs');
     const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../..', 'man', 'clode.1'), 'utf8');
-    return { refusal: baudeRefusal({}), docs: JSON.stringify(SURFACE), man };
+    return { docs: JSON.stringify(SURFACE), man };
   },
-  scan({ refusal, docs, man }) {
+  scan({ docs, man }) {
     const findings = [];
-    if (!refusal.includes(`runs are reliable on ${HOSTS}, but`)) findings.push('refusal');
     if (!docs.includes(`\`claude -p\` is reliable on ${HOSTS};`)) findings.push('cli-surface CLODE_FORCE_ROUTE doc');
     if (!man.replace(/\n/g, ' ').includes(`runs are reliable on ${HOSTS} (100 of 100`)) findings.push('man/clode.1');
-    return { findings, examined: 3, note: 'the refusal, the CLODE_FORCE_ROUTE doc and man/clode.1' };
+    return { findings, examined: 2, note: 'the CLODE_FORCE_ROUTE doc and man/clode.1' };
   },
   control() {
     const stale = 'Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64';
-    return { refusal: `runs are reliable on ${stale}, but`, docs: `\`claude -p\` is reliable on ${stale};`,
+    return { docs: `\`claude -p\` is reliable on ${stale};`,
       man: `runs are reliable on ${stale} (100 of 100` };
   },
 }), { test, assert });
@@ -124,23 +104,21 @@ guardTests(defineGuard({
 // schedule: OpenBSD 8.0 amd64 joined it before its `claude -p` soak.
 const DAEMON_HOSTS = 'Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8.0 amd64';
 guardTests(defineGuard({
-  name: 'idle-daemon-host-list-in-refusal-help-and-man',
+  name: 'idle-daemon-host-list-in-help-and-man',
   read() {
     const { SURFACE } = require('../../../libexec/cli-surface.cjs');
     const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../..', 'man', 'clode.1'), 'utf8');
-    return { refusal: baudeRefusal({}), docs: JSON.stringify(SURFACE), man };
+    return { docs: JSON.stringify(SURFACE), man };
   },
-  scan({ refusal, docs, man }) {
+  scan({ docs, man }) {
     const findings = [];
-    if (!refusal.includes(`as far as an idle daemon starting on ${DAEMON_HOSTS}, and`)) findings.push('refusal');
     if (!docs.includes(`daemon is measured starting, idle, on ${DAEMON_HOSTS} only`)) findings.push('cli-surface CLODE_FORCE_ROUTE doc');
     if (!man.replace(/\n/g, ' ').includes(`own wrapper mode started the service on ${DAEMON_HOSTS} (with`)) findings.push('man/clode.1');
-    return { findings, examined: 3, note: 'the refusal, the CLODE_FORCE_ROUTE doc and man/clode.1' };
+    return { findings, examined: 2, note: 'the CLODE_FORCE_ROUTE doc and man/clode.1' };
   },
   control() {
     const stale = 'Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64';
-    return { refusal: `as far as an idle daemon starting on ${stale}, and`,
-      docs: `daemon is measured starting, idle, on ${stale} only`,
+    return { docs: `daemon is measured starting, idle, on ${stale} only`,
       man: `own wrapper mode started the service on ${stale} (with` };
   },
 }), { test, assert });

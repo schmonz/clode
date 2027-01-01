@@ -57,8 +57,24 @@ function copyInto(outFd, src, hash) {
   } finally { fs.closeSync(inFd); }
 }
 
+// The native node:crypto shim buffers every input to support hash.copy().
+// No copies are needed for a payload. Feed the native streaming API directly.
+function payloadHasher() {
+  const engine = globalThis.__clodeTjsHashing;
+  if (!engine) return crypto.createHash('sha256');
+  const h = engine.createHash('sha256');
+  return {
+    update(chunk) { h.update(chunk); },
+    digest() {
+      const hex = h.digest();
+      if (!/^[a-f0-9]{64}$/.test(hex)) throw new Error('invalid native SHA-256 result');
+      return Uint8Array.from(hex.match(/../g), pair => parseInt(pair, 16));
+    },
+  };
+}
+
 function payloadHash(loader, guest) {
-  const hash = crypto.createHash('sha256');
+  const hash = payloadHasher();
   copyInto(null, loader, hash);
   copyInto(null, guest, hash);
   return toHex(new Uint8Array(hash.digest()));
@@ -87,7 +103,7 @@ async function blobulateBaude({ blink, loader, claude, version, out }) {
   let ok = false;
   try {
     const payloadOffset = copyInto(fd, blink, null);
-    const hash = crypto.createHash('sha256');
+    const hash = payloadHasher();
     const loaderLen = copyInto(fd, loader, hash);
     const claudeLen = copyInto(fd, claude, hash);
     const digest = new Uint8Array(hash.digest());

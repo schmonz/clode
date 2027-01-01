@@ -1068,6 +1068,10 @@ const STEPS = [
       const c = ctxOf(ctx);
       const inputs = [c.engine];
       if (c.env.CLODE_TARGET_TEMPLATE) inputs.push(c.env.CLODE_TARGET_TEMPLATE);
+      if (c.env.CLODE_BLINK_BUNDLE && !c.env.CLODE_TARGET_TEMPLATE) {
+        const { BLINK_BUNDLE_FILES } = require('../../libexec/clode-launch.cjs');
+        for (const file of BLINK_BUNDLE_FILES) inputs.push(path.join(c.env.CLODE_BLINK_BUNDLE, file));
+      }
       if (c.env.CLODE_MAIN_BUNDLE) {
         const main = path.resolve(c.repo, c.env.CLODE_MAIN_BUNDLE);
         return inputs.concat(bundleOutputNames().filter(n => n !== BUNDLE_RECEIPT)

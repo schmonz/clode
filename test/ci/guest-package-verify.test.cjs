@@ -309,3 +309,19 @@ test('haiku: a resolution error ("not available") fails at once, not retried', U
   assert.strictEqual(r.calls, 1);
   assert.match(r.stderr, /not a download error, not retried[\s\S]*attempt 1 \(exit 1\): \*\*\* Failed to find a match for "nodejs20": Name not available/);
 });
+
+test('BSD baude release guests build and verify the embedded runtime during native bootstrap', () => {
+  const root = path.join(__dirname, '../..');
+  const script = fs.readFileSync(path.join(root, '.github/actions/build-leg/action.yml'), 'utf8');
+  const at = script.indexOf('sh scripts/build-blink.sh "$CLODE_BLINK_BUNDLE"');
+  assert.ok(at > 0, 'guest is missing its native Blink build');
+  const blob = script.indexOf('./build.sh --only clode.blobulate', at);
+  const check = script.indexOf('node scripts/ci/check-blink-bundle.cjs', at);
+  assert.ok(blob > at && check > blob, 'verify the resulting builder after blobulation');
+  const matrix = fs.readFileSync(path.join(root, 'scripts/tjs-legs.mjs'), 'utf8');
+  for (const leg of ['netbsd-amd64', 'netbsd-arm64', 'openbsd-amd64']) {
+    assert.ok(script.slice(0, at).split('case ').pop().includes(leg), leg);
+    const pkgs = matrix.split("leg: '" + leg + "'").pop().split("'guest-packages': '")[1].split("'")[0].split(' ');
+    for (const tool of ['curl', 'gmake']) assert.ok(pkgs.includes(tool), leg + ' needs ' + tool);
+  }
+});

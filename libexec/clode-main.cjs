@@ -429,7 +429,18 @@ if (require.main === module) {
   // invokedAs: the name this process was run under, so a `claude` symlink to the bundle
   // launches. argv[1] when node runs this file; argv0 when a single binary does.
   const { self, args, invokedAs } = selfRunShape();
-  main(args, { self, invokedAs }).catch((e) => {
+  async function runInstalled() {
+    const entry = typeof tjs === 'undefined' ? [__filename] : [];
+    const lift = () => require('../tools/lift/installed.cjs');
+    if (!isClaudeName(invokedAs) && args.length === 2 && process.env.CLODE_LIFT_JOB &&
+        (args[0] === '--lift-supervise' || args[0] === '--lift-worker')) {
+      return lift().childRequest(args, entry, process.env.CLODE_LIFT_JOB);
+    }
+    return main(args, { self, invokedAs,
+      get launch() { return lift().installed(process.env, entry); },
+    });
+  }
+  runInstalled().catch((e) => {
     process.stderr.write('clode: ' + formatError(e) + '\n');
     process.exit(1);
   });

@@ -131,6 +131,8 @@ const VERDICTS = [
   { name: 'CLODE_NODE', verdict: 'absorbed',
     because: 'declared as a global env in cli-surface.cjs: the host node to run with, '
       + 'already documented.' },
+  { name: 'CLODE_BLINK_BUNDLE', verdict: 'absorbed',
+    because: 'selects the native Blink and musl files embedded in a builder at bootstrap' },
   { name: 'CLODE_MAIN_BUNDLE', verdict: 'absorbed',
     because: 'declared on the checkout-only bootstrap verb in cli-surface.cjs: the esbuilt '
       + "clode-main bundle bootstrap embeds — a build input (which bundle becomes clode's "
@@ -399,8 +401,7 @@ const VERDICTS = [
       + 'for hermeticity, same shape as the clode-paths.cjs plumbing cluster; never changes '
       + 'build content.' },
   { name: 'CLODE_FORCE_ROUTE', verdict: 'absorbed',
-    because: 'read only by libexec/machine-code-policy.cjs: =baude is the baude route\'s opt-in '
-      + '(baudeRefusal; without it the launcher refuses that route, ruling R13), and in routeMachineCode it '
+    because: 'read by libexec/machine-code-policy.cjs, where the explicit baude override '
       + 'sends a host upstream builds for down the baude route, so what `clode run` prepares is a blobulated '
       + 'baude rather than upstream as-is. It selects what gets prepared and run, so it is declared on the run '
       + "verb's env table (baude core, task 8), the only documentation inside a shipped binary." },
@@ -414,6 +415,9 @@ const VERDICTS = [
       + 'that error message already implied it belonged.' },
   { name: 'CLODE_LIFT', verdict: 'absorbed',
     because: '0 selects ordinary execution and disables checkout translation on the baude route.' },
+  { name: 'CLODE_LIFT_JOB', verdict: 'env-only',
+    because: 'internal nonce passed only to a detached supervisor and its translator worker. '
+      + 'Keeps ordinary invocations out of worker dispatch.' },
   { name: 'CLODE_LIFT_LATEST', verdict: 'absorbed',
     because: '1 selects the newest checkout input even when only an older translation is ready.' },
   { name: 'CLODE_LIFT_WORK', verdict: 'absorbed',

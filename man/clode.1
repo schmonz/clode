@@ -95,11 +95,8 @@ come back through
 and on Linux (and under baude elsewhere) it removes old versions no session is
 using, with their baudes and unpacked payloads.
 .Pp
-Baude is not validated for real work yet, so
-.Nm
-refuses to run it unless
-.Ev CLODE_FORCE_ROUTE Ns = Ns Cm baude
-is set.
+On hosts without an upstream build, baude runs automatically.
+Interactive sessions and background work have limited testing.
 One-shot
 .Ic claude -p
 runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64, NetBSD 11
@@ -492,11 +489,9 @@ fetches (default: this machine's OS).
 .It Ev CLODE_FORCE_ROUTE
 Set to
 .Cm baude
-to opt in to the baude route, which is refused otherwise (see
-.Nm Cm run ) ;
-on a machine upstream builds for, it also sends
-.Nm Cm run
-down the baude route (for exercising the baude path on Linux x64).
+to exercise the baude route on a machine with native upstream support.
+See
+.Nm Cm run .
 .It Ev CLODE_NO_WATCH
 If set, disable the opportunistic drift check that
 .Nm Cm build
@@ -536,6 +531,10 @@ Store for pinned Node distributions, default
 .It Ev CLODE_TRACE_LOG
 Build timing log, default
 .Pa ${XDG_DATA_HOME:-$HOME/.local/share}/clode/build-trace.jsonl .
+.It Ev CLODE_BLINK_BUNDLE
+Absolute path to the output of
+.Pa scripts/build-blink.sh
+to embed Blink and the musl loader during native bootstrap.
 .It Ev CLODE_MAIN_BUNDLE
 Override the clode-main bundle for source bootstrap.
 The default

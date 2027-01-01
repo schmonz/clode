@@ -2215,6 +2215,7 @@ async function clodeBuildIn(args, opts) {
     const extras = {
       clode: '1', // archive/manifest schema version (shared by both roles)
       role: self ? 'builder' : 'quaude',
+      blinkBundle: blinkBundleInputs(env, self),
       bundleVersion: key, // undefined for bootstrap (no upstream bundle) — dropped by JSON
       // The platform the upstream provider was CARVED FOR (never the host, never the target).
       // ALWAYS PRESENT on a quaude, 'unknown' included — the same word cacheSignature uses for
@@ -2466,7 +2467,22 @@ async function clodeBuildIn(args, opts) {
   }
 }
 
+// A native builder can carry a complete Blink runtime. A cross build
+// must never carry the host's executable into a foreign template.
+function blinkBundleInputs(env, self) {
+  const root = env.CLODE_BLINK_BUNDLE;
+  if (!self || env.CLODE_TARGET_TEMPLATE || !root) return undefined;
+  if (!path.isAbsolute(root)) throw new Error('CLODE_BLINK_BUNDLE must be an absolute directory');
+  return require('./clode-launch.cjs').BLINK_BUNDLE_FILES.map(rel => {
+    const file = path.join(root, rel);
+    const st = fs.lstatSync(file);
+    if (!st.isFile() || !st.size) throw new Error('invalid Blink bundle input ' + file);
+    return { name: 'blink/' + rel, file };
+  });
+}
+
 module.exports = {
+  blinkBundleInputs,
   clodeBuild, carveVerdict, versionSkew, builtForUpstream, parseBuildArgs, resolveBuildOut, makePhaseSpinner, startPongMock, cannedSSE, smokeTarget, buildSmokeHome, attestTarget, timeoutScale, codesignAdHoc, thinToHostSlice, describeExit,
   readDirectDeps, computeDepClosure, assertClosureMatchesLockfile,
   scanBareSpecifiers, scannableTexts, specifierPackageName, isBuiltinSpecifier, shimProvidedModules,

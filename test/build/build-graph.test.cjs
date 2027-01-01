@@ -1394,3 +1394,13 @@ shTest('Windows Actions hosts the graph with Node and keeps the chosen assembly 
   assert.strictEqual(noSlice.status, 0, noSlice.stderr);
   assert.match(noSlice.stdout, /^build: engine=node target=absent-test-slice resolver-rc=3 /m);
 });
+
+test('native clode blobulation accounts for all bundled Blink inputs, including both licenses', () => {
+  const dir = path.resolve('local-blink');
+  const env = { CLODE_BLINK_BUNDLE: dir, CLODE_MAIN_BUNDLE: 'bundle/clode-main.bundle.cjs' };
+  const files = ['blink', 'LICENSE.blink', 'musl/lib/ld-musl-x86_64.so.1', 'musl/LICENSE.musl'];
+  const inputs = () => G.stepById(G.ROOT_ID).inputs({ env }).filter(p => p.startsWith(dir + path.sep));
+  assert.deepStrictEqual(inputs().sort(), files.map(f => path.join(dir, f)).sort());
+  env.CLODE_TARGET_TEMPLATE = 'foreign';
+  assert.deepStrictEqual(inputs(), []);
+});

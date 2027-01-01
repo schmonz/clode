@@ -209,6 +209,11 @@ if (!Array.isArray(DEPS) || DEPS.length === 0) {
 }
 
 if (role === 'builder') {
+  // Only the named runtime members travel. The build paths are staging
+  // metadata and never enter the manifest.
+  for (const { name, file } of extras.blinkBundle || []) {
+    members.push({ name, data: await mustRead(file, name) });
+  }
   // No `report` calls in this branch, deliberately: assembling a BUILDER copies
   // pre-esbuilt bundle files and libexec/scripts members verbatim — there is no
   // merge/compile/assets work here to name a step for. Not an oversight.

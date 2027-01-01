@@ -35,7 +35,7 @@ function baseEnv(home) {
   const env = { ...process.env, HOME: home, DYLD_INSERT_LIBRARIES: '', CLODE_WATCH_DIR: path.join(home, 'watch'),
     CLODE_RELEASES_URL: 'file://' + path.join(home, 'no-releases') };
   for (const k of ['XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CLODE_STATE_ROOT', 'CLAUDE_CODE_PROCESS_WRAPPER',
-    'CLAUDE_CODE_SHELL_PREFIX', 'CLODE_BAUDE_USER_PREFIX', 'CLODE_BAUDE_SHELL_SCRIPT']) delete env[k];
+    'CLODE_FORCE_ROUTE', 'CLAUDE_CODE_SHELL_PREFIX', 'CLODE_BAUDE_USER_PREFIX', 'CLODE_BAUDE_SHELL_SCRIPT']) delete env[k];
   return env;
 }
 // A stand-in upstream: prints its argv, the wrapper variable and the shell prefix, one per line, then exits with
@@ -49,9 +49,12 @@ function mkStub(file, body = STUB) {
   fs.chmodSync(file, 0o755);
 }
 
-// An entry like scripts/stage0.mjs, plus injection: the route is forced (ROUTE), the detector says machine-code, and
+// An entry like scripts/stage0.mjs. Supply a route or exercise real NetBSD arm64 routing. The detector says machine-code and
 // the blobulator writes a runnable script that names itself "baude" and then runs the version it was given.
 function mkEntry(dir, route) {
+  const routing = route
+    ? `route: () => ({ route: ${JSON.stringify(route)}, provider: 'linux-x64-musl' })`
+    : "platform: 'netbsd', arch: 'arm64'";
   const entry = path.join(dir, 'entry.cjs');
   // Executable, with a #! line, like the real entries: SELF must be something upstream can exec as its wrapper.
   fs.writeFileSync(entry, `#!/usr/bin/env node
@@ -61,7 +64,7 @@ const { main } = require(${JSON.stringify(MAIN)});
 main(process.argv.slice(2), {
   self: __filename, kind: 'checkout', invokedAs: process.argv[1],
   launch: {
-    route: () => ({ route: ${JSON.stringify(route)}, provider: 'linux-x64-musl' }),
+    ${routing},
     detect: () => ({ kind: 'machine-code' }),
     blink: __filename, loader: __filename, checkInput: () => null,
     blobulate: async ({ claude, version, out }) => {
@@ -224,20 +227,15 @@ const { routeMachineCode } = require('../../libexec/machine-code-policy.cjs');
 function routeHere() {
   try { return routeMachineCode(process.platform, process.arch, ['linux-x64-musl']).route; } catch { return null; }
 }
-const BAUDE_HERE = POSIX && routeHere() === 'baude';
 test('invoked-as-claude through the real entry: scripts/stage0.mjs symlinked as claude launches, not a usage error', { skip: NO_POSIX }, () => {
   const home = tmp();
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin);
   fs.symlinkSync(ENTRY, path.join(bin, 'claude'));
   // versions/ is empty and the release root does not exist: the launch gets as far as resolving a version.
-  // A baude host refuses to launch without the opt-in (baudeRefusal), so give it there, and only there: anywhere else it
-  // would change the route.
-  const optIn = BAUDE_HERE ? { CLODE_FORCE_ROUTE: 'baude' } : {};
-  const r = run(path.join(bin, 'claude'), ['--version'],
-    { ...baseEnv(home), ...optIn, CLODE_RELEASES_URL: 'file://' + path.join(home, 'no-releases') });
+  const r = run(path.join(bin, 'claude'), ['--version'], baseEnv(home));
   assert.strictEqual(r.status, 1, r.stderr);
-  // Where this host runs upstream that is "couldn't resolve", and on a baude host too, opted in below; an old macOS (the
+  // Both upstream and baude reach channel resolution. An old macOS (the
   // compat route, not in this release) is refused before any fetch, by name.
   assert.match(r.stderr, /couldn't resolve a version|the compat route is not in the first release/);
   assert.doesNotMatch(r.stderr, /unknown command/);
@@ -302,7 +300,7 @@ test('knownFormat: detects once per version file, and again once the file change
 // ---------------------------------------------------------------- wrapper ----
 test('wrapper-prepares-unknown: a baude-route version not yet blobulated is blobulated, then run', { skip: NO_POSIX }, () => {
   const home = tmp();
-  const env = { ...baseEnv(home), CLODE_FORCE_ROUTE: 'baude' };  // the baude route's opt-in (R13)
+  const env = baseEnv(home);
   const v = path.join(versionsDir(env), '2.1.353');
   mkStub(v);
   const entry = mkEntry(home, 'baude');
@@ -343,19 +341,94 @@ test('wrapperTarget: only an executable in versions/, the baude dir or the baude
   assert.strictEqual(L.wrapperTarget(v, env), null, 'not executable');
   const baude = path.join(home, '.local', 'share', 'clode', 'baude', '2.1.353');
   mkStub(baude);
-  assert.deepStrictEqual(L.wrapperTarget(baude, env), { kind: 'baude', path: baude });
+  assert.strictEqual(L.wrapperTarget(baude, env), null, 'no baude trailer');
 });
+
+async function makeBaude(out, version = path.basename(out)) {
+  const { blobulateBaude } = require('../../libexec/baude-blobulate.cjs');
+  const d = tmp();
+  mkStub(path.join(d, 'blink'), STUB);
+  for (const n of ['loader', 'claude']) fs.writeFileSync(path.join(d, n), n.toUpperCase());
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  return blobulateBaude({ blink: path.join(d, 'blink'), loader: path.join(d, 'loader'),
+    claude: path.join(d, 'claude'), version, out });
+}
+
+test('wrapperTarget: direct and cache lookup require a final executable with a supported matching version',
+  { skip: NO_POSIX }, async () => {
+    for (const [name, version, mode] of [
+      ['2.1.100', '2.1.100'], ['2.1.358.tmp.host.42', '2.1.358'], ['2.1.359', '2.1.358'],
+      ['2.1.358', '2.1.358', 'symlink'], ['2.1.358', '2.1.358', 'noexec'],
+    ]) {
+      const home = tmp();
+      const env = { HOME: home };
+      const out = path.join(home, '.local', 'share', 'clode', 'baude', name);
+      const { sha256 } = await makeBaude(out, version);
+      if (mode === 'symlink') {
+        const other = path.join(home, 'other');
+        fs.renameSync(out, other);
+        fs.symlinkSync(other, out);
+      }
+      if (mode === 'noexec') fs.chmodSync(out, 0o644);
+      const payload = path.join(home, '.cache', 'clode', 'baude', sha256, 'claude');
+      mkStub(payload);
+      assert.strictEqual(L.wrapperTarget(out, env), null, name);
+      assert.throws(() => L.wrapperTarget(payload, env), /no blobulated baude/, name);
+    }
+  });
+
+test('wrapperTarget: a shared home resolves only this builder’s kit, even when payload hashes match',
+  { skip: NO_POSIX }, async () => {
+    const { BLINK_BUNDLE_FILES, baudeOutputDir } = require('../../libexec/clode-launch.cjs');
+    const home = tmp();
+    const env = { HOME: home };
+    const kit = hex => ({
+      manifest: { role: 'builder', members: Object.fromEntries(BLINK_BUNDLE_FILES.map(file =>
+        ['blink/' + file, { len: 1, sha256: hex.repeat(64) }])) },
+      files: new Map(),
+    });
+    const self = kit('a');
+    const other = kit('b');
+    const version = '2.1.358';
+    const own = path.join(baudeOutputDir(env, self), version);
+    const foreign = path.join(baudeOutputDir(env, other), version);
+    const legacy = path.join(home, '.local', 'share', 'clode', 'baude', version);
+    const { sha256 } = await makeBaude(foreign);
+    await makeBaude(legacy);
+    const payload = path.join(home, '.cache', 'clode', 'baude', sha256, 'claude');
+    mkStub(payload);
+    const hadVfs = Object.prototype.hasOwnProperty.call(globalThis, '__quaudeVFS');
+    const saved = globalThis.__quaudeVFS;
+    try {
+      globalThis.__quaudeVFS = self;
+      assert.strictEqual(L.wrapperTarget(legacy, env), null);
+      assert.strictEqual(L.wrapperTarget(foreign, env), null);
+      assert.throws(() => L.wrapperTarget(payload, env), /no blobulated baude/);
+      fs.symlinkSync(path.dirname(foreign), path.dirname(own));
+      assert.strictEqual(L.wrapperTarget(own, env), null);
+      assert.throws(() => L.wrapperTarget(payload, env), /no blobulated baude/);
+      fs.unlinkSync(path.dirname(own));
+      await makeBaude(own);
+      assert.deepStrictEqual(L.wrapperTarget(own, env), { kind: 'baude', path: own });
+      assert.deepStrictEqual(L.wrapperTarget(payload, env), { kind: 'baude', path: own });
+      globalThis.__quaudeVFS = other;
+      assert.strictEqual(L.wrapperTarget(own, env), null);
+      assert.deepStrictEqual(L.wrapperTarget(payload, env), { kind: 'baude', path: foreign });
+    } finally {
+      if (hadVfs) globalThis.__quaudeVFS = saved;
+      else delete globalThis.__quaudeVFS;
+    }
+  });
 
 test('wrapperTarget: a payload in the baude unpack cache maps back to the baude holding it, by sha256', { skip: NO_POSIX }, async () => {
   const home = tmp();
   const env = { HOME: home };
-  const { blobulateBaude } = require('../../libexec/baude-blobulate.cjs');
-  const d = tmp();
-  for (const n of ['blink', 'loader', 'claude']) fs.writeFileSync(path.join(d, n), n.toUpperCase());
   const out = path.join(home, '.local', 'share', 'clode', 'baude', '2.1.353');
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  const { sha256 } = await blobulateBaude({ blink: path.join(d, 'blink'), loader: path.join(d, 'loader'),
-    claude: path.join(d, 'claude'), version: '2.1.353', out });
+  const { sha256 } = await makeBaude(out);
+  assert.deepStrictEqual(L.wrapperTarget(out, env), { kind: 'baude', path: out });
+  const alias = path.join(path.dirname(out), '2.1.354');
+  fs.symlinkSync(out, alias);
+  assert.strictEqual(L.wrapperTarget(alias, env), null);
   const unpacked = path.join(home, '.cache', 'clode', 'baude', sha256, 'claude');
   mkStub(unpacked);
   assert.deepStrictEqual(L.wrapperTarget(unpacked, env), { kind: 'baude', path: out });
@@ -474,50 +547,49 @@ test('run with an empty versions/ fetches first, then launches the fetched versi
   assert.deepStrictEqual(lines(r.stdout, 'arg'), ['a']);
 });
 
-// ------------------------------------------- the baude route is opt-in (R13) ----
-const BLOCKERS = [/not validated for real work yet/,
-  /Claude's self-spawn \(its background daemon, respawn\) through clode is measured only as far as an idle daemon starting on Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8\.0 amd64,/,
-  /set CLODE_FORCE_ROUTE=baude$/m];
-
-test('baude-opt-in: without CLODE_FORCE_ROUTE=baude the baude route refuses, naming both blockers; with it, it runs',
-  { skip: NO_POSIX }, () => {
+// Ordinary NetBSD launches use real route selection, with stand-ins for the guest and Blink.
+test('install then claude: a baude host follows the channel without a force flag and reuses the guest offline',
+  { skip: NO_POSIX }, async () => {
     const home = tmp();
-    const env = baseEnv(home);
-    delete env.CLODE_FORCE_ROUTE;
-    const v = path.join(versionsDir(env), '2.1.353');
-    mkStub(v);
-    mkStub(path.join(baudeInputsDir(env), '2.1.353'));
-    const entry = mkEntry(home, 'baude');
-    const baude = path.join(home, '.local', 'share', 'clode', 'baude', '2.1.353');
-    for (const args of [['run', 'hi'], [v, 'daemon', 'run']]) {
-      const r = run(entry, args, env);
-      assert.strictEqual(r.status, 1, `${args}: ${r.stdout}${r.stderr}`);
-      for (const re of BLOCKERS) assert.match(r.stderr, re);
-      assert.strictEqual(r.stdout, '', 'claude did not run');
-      assert.ok(!fs.existsSync(baude), 'nothing was blobulated');
-      assert.ok(!fs.existsSync(path.join(home, '.local', 'share', 'clode', 'upstream-format', '2.1.353')),
-        'refused before the ~324 MB format read');
-    }
-    const ok = run(entry, ['run', 'hi'], { ...env, CLODE_FORCE_ROUTE: 'baude' });
-    assert.strictEqual(ok.status, 0, ok.stderr);
-    assert.deepStrictEqual(lines(ok.stdout, 'baude'), ['2.1.353']);
-    assert.deepStrictEqual(lines(ok.stdout, 'arg'), ['hi']);
-    // A wrapper-mode argument naming the blobulated baude itself (a self-spawn) is gated the same way.
-    const again = run(entry, [baude, 'daemon'], env);
-    assert.strictEqual(again.status, 1);
-    assert.match(again.stderr, BLOCKERS[1]);
+    const rel = tmp();
+    release(rel, '2.1.358', { 'linux-x64-musl': STUB, 'linux-x64': 'GLIBC' });
+    const env = { ...baseEnv(home), CLODE_RELEASES_URL: 'file://' + rel };
+    const entry = mkEntry(home);
+    const install = run(entry, ['install'], env);
+    assert.strictEqual(install.status, 0, install.stderr);
+    const link = path.join(home, '.local', 'bin', 'claude');
+    const first = run(link, ['-p', 'hi'], env);
+    assert.strictEqual(first.status, 0, first.stderr);
+    assert.deepStrictEqual(lines(first.stdout, 'baude'), ['2.1.358']);
+    assert.deepStrictEqual(lines(first.stdout, 'stub'), [path.join(baudeInputsDir(env), '2.1.358')]);
+    assert.deepStrictEqual(lines(first.stdout, 'arg'), ['-p', 'hi']);
+    assert.deepStrictEqual(lines(first.stdout, 'wrapper'), [entry]);
+    assert.ok(!fs.existsSync(path.join(versionsDir(env), '2.1.358')));
+
+    const offline = baseEnv(home);
+    const again = run(entry, ['run', '--version'], offline);
+    assert.strictEqual(again.status, 0, again.stderr);
+    assert.deepStrictEqual(lines(again.stdout, 'baude'), ['2.1.358']);
+    const baude = path.join(home, '.local', 'share', 'clode', 'baude', '2.1.358');
+    await makeBaude(baude);  // Give the stand-in a real trailer for self-spawn.
+    const wrapped = run(entry, [baude, 'daemon'], offline);
+    assert.strictEqual(wrapped.status, 0, wrapped.stderr);
+    assert.deepStrictEqual(lines(wrapped.stdout, 'arg'), ['daemon']);
+    const invalid = run(entry, [baude, 'daemon'], { ...offline, CLODE_FORCE_ROUTE: 'invalid' });
+    assert.strictEqual(invalid.status, 1);
+    assert.match(invalid.stderr, /CLODE_FORCE_ROUTE=invalid/);
   });
 
-test('baude-opt-in: the first fetch refuses on the baude route before downloading anything', async () => {
+test('automatic baude: missing musl provider refuses before fetching the binary', async () => {
   const home = tmp();
   const rel = tmp();
-  release(rel, '2.1.353', { 'linux-x64-musl': 'MUSL' });
+  release(rel, '2.1.358', { 'linux-x64': 'GLIBC' });
   const asked = [];
   const env = { HOME: home, CLODE_RELEASES_URL: 'file://' + rel };
   const download = async (url, dest) => { asked.push(url); return require('../../libexec/clode-net.cjs').downloadFile(url, dest); };
-  await assert.rejects(L.fetchIntoVersions(env, { ...fetchCtx('baude', 'linux-x64-musl'), download }), BLOCKERS[0]);
+  await assert.rejects(L.fetchIntoVersions(env, { platform: 'netbsd', arch: 'arm64', download }), /needs the linux-x64-musl provider/);
   assert.ok(!asked.some((u) => u.endsWith('/claude')), asked.join(' '));
-  assert.ok(!fs.existsSync(path.join(versionsDir(env), '2.1.353')));
+  assert.ok(!fs.existsSync(path.join(baudeInputsDir(env), '2.1.358')));
 });
 
 // ------------------------------------------- the signal model (R10, from runBundle) ----
@@ -764,6 +836,22 @@ function launchCtx(home, route, events, extra = {}) {
   return { c, env, routes, child, exited: () => exited, said: () => said };
 }
 
+test('a cached baude wrapper on a native host still requires the explicit route override', { skip: NO_POSIX }, async () => {
+  const home = tmp();
+  const baude = path.join(home, '.local', 'share', 'clode', 'baude', '2.1.358');
+  await makeBaude(baude);
+  const events = [];
+  const ctx = { route: routeMachineCode };
+  const native = launchCtx(home, null, events, { ctx });
+  await L.launch([baude, 'daemon'], native.c);
+  assert.strictEqual(native.exited(), 1);
+  assert.match(native.said(), /requires the baude route/);
+  assert.deepStrictEqual(events, []);
+  const forced = launchCtx(home, null, events, { ctx, env: { CLODE_FORCE_ROUTE: 'baude' } });
+  await L.launch([baude, 'daemon'], forced.c);
+  assert.deepStrictEqual(events, [['spawn', baude, ['daemon']]]);
+});
+
 test('launch prunes after the spawn, keeping the selected version, with the launch env; not on a wrapper launch', { skip: NO_POSIX }, async () => {
   const home = tmp();
   const events = [];
@@ -837,12 +925,12 @@ test('launch: `claude update` on the baude route runs clode update instead, sayi
   assert.match(b.said(), /own updater is off under baude .*running `clode update` instead/);
   assert.match(b.said(), /Claude Code 2\.1\.353 fetched into .*baude-inputs, baude ready at /);
   assert.strictEqual(fs.readFileSync(path.join(baudeInputsDir(b.env), '2.1.353'), 'utf8'), 'MUSL');
-  // Not opted in: refused, nothing fetched.
-  const n = launchCtx(tmp(), 'baude', events);
+  // A host without native support gets the same update without a force flag.
+  const n = launchCtx(tmp(), 'baude', events, { platform: 'netbsd', ctx: { route: routeMachineCode } });
   n.env.CLODE_RELEASES_URL = 'file://' + rel;
   await L.launch(['update'], n.c);
-  assert.strictEqual(n.exited(), 1);
-  assert.match(n.said(), /set CLODE_FORCE_ROUTE=baude/);
+  assert.strictEqual(n.exited(), 0, n.said());
+  assert.strictEqual(fs.readFileSync(path.join(baudeInputsDir(n.env), '2.1.353'), 'utf8'), 'MUSL');
   // The upstream route: upstream's own updater (mode B), so `update` goes to claude.
   const u = launchCtx(tmp(), 'upstream', events);
   mkStub(path.join(versionsDir(u.env), '2.1.353'));
@@ -958,7 +1046,7 @@ test('fetchIntoVersions sweeps an old-style partial (no host tag) whose pid is d
 });
 
 test('checkout baude selection keeps the pending input and applies only to a user launch', { skip: NO_POSIX }, async () => {
-  const b = launchCtx(tmp(), 'baude', [], { platform: 'netbsd', env: { CLODE_FORCE_ROUTE: 'baude' } });
+  const b = launchCtx(tmp(), 'baude', [], { platform: 'netbsd', ctx: { route: routeMachineCode } });
   const dir = baudeInputsDir(b.env);
   for (const v of ['2.1.351', '2.1.352', '2.1.353', '2.1.354']) mkStub(path.join(dir, v));
   let result, keep;

@@ -344,7 +344,7 @@ const LEGS = [
     'guest-version': '10.1',
     // renovate: datasource=custom.cpa-netbsd-x86-64 depName=netbsd-x86-64-guest versioning=loose
     'ci-guest-version': '11.1',
-    'guest-packages': 'cmake gmake nodejs git-base bash', floor: '10.1',
+    'guest-packages': 'cmake gmake nodejs git-base bash curl', floor: '10.1',
     // MEASURED: GUEST_JOB_MINUTES (above) holds this leg's numbers and the derivation.
     // It carried the 90-minute default, and on 2026-08-26 netbsd-amd64 HUNG for 54+
     // minutes with every other job green — the second such hang that day, after
@@ -384,7 +384,7 @@ const LEGS = [
   // to BUILD (probe run 29157832086, honest build) but a 7.6 artifact would
   // be useless to 7.9 users.
   { leg: 'openbsd-amd64', os: 'ubuntu-latest', 'guest-platform': 'openbsd', 'guest-version': '7.9',
-    'guest-packages': 'cmake gmake node git bash', floor: '7.9',
+    'guest-packages': 'cmake gmake node git bash curl', floor: '7.9',
     // MEASURED: GUEST_JOB_MINUTES (above) holds this leg's numbers and the derivation.
     // It carried the 90-minute default, and on 2026-08-26 netbsd-amd64 HUNG for 54+
     // minutes with every other job green — the second such hang that day, after
@@ -442,7 +442,7 @@ const LEGS = [
   // vmactions (the __sun fixups transfer). All soft-fail until they earn
   // hard status.
   { leg: 'netbsd-arm64', os: 'ubuntu-latest', 'guest-platform': 'netbsd', 'guest-arch': 'arm64',
-    'guest-version': '10.1', 'guest-packages': 'cmake gmake nodejs git-base bash', floor: '10.1',
+    'guest-version': '10.1', 'guest-packages': 'cmake gmake nodejs git-base bash curl', floor: '10.1',
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, timeout: 300, 'soft-fail': true,  // cpa, TCG
   },
   { leg: 'freebsd-arm64', os: 'ubuntu-latest', 'guest-platform': 'freebsd', 'guest-arch': 'arm64',

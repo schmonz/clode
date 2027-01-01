@@ -257,11 +257,11 @@ const SURFACE = {
       passthrough: { name: '[args...]', doc: "Claude Code's own arguments, handed to it untouched" },
       flags: {},
       env: [{ name: 'CLODE_FORCE_ROUTE=baude',
-              doc: 'opt in to the baude route (Blink), refused without it: not validated for real work yet (one-shot '
+              doc: 'force Blink on a host with native upstream support. Hosts without a native build use baude automatically. '
+                + 'In testing, one-shot '
                 + '`claude -p` is reliable on Linux x64, Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8.0 '
                 + 'amd64; a self-spawned daemon is measured starting, idle, on Linux arm64, NetBSD 11 arm64, NetBSD 11 '
-                + 'amd64 and OpenBSD 8.0 amd64 only); on a host upstream builds for, also force that route (a test '
-                + 'hook for exercising the baude path on Linux x64, not a production route there)' }],
+                + 'amd64 and OpenBSD 8.0 amd64 only.' }],
     },
     // Update mode A (task 8): where upstream's own updater would write stock bytes that this host cannot run until clode
     // prepares them (the baude route; clode-launch.cjs's updateModeFor says why), clode launches it with
@@ -368,7 +368,9 @@ const CHECKOUT_ONLY_VERBS = {
     // away with the flags.
     flags: { '--target': 'the builder is for PLATFORM-ARCH, not this machine',
              '--out': 'write the artifact here (default ./clode-native)' },
-    env: [{ name: 'CLODE_MAIN_BUNDLE',
+    env: [{ name: 'CLODE_BLINK_BUNDLE',
+            doc: 'absolute path to a native scripts/build-blink.sh output to embed in this builder' },
+          { name: 'CLODE_MAIN_BUNDLE',
             doc: 'the esbuilt clode-main bundle to embed (default: '
               + 'build/bundle/clode-main.bundle.cjs; build it with `./build.sh --only bundle.clode-main`)' },
           { name: 'CLODE_TARGET_TEMPLATE',

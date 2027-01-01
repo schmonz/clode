@@ -366,3 +366,126 @@ test('private worker builds a local startup map without checkout scripts', async
   assert.match(map, new RegExp('^' + digest + '\\nfunctions-v1\\n4198400 [0-9]+ [1-9][0-9]*\\n$'));
   assert.ok(choose([v], opts)?.env.BLINK_LIFT);
 });
+
+test('installed launcher discovers a local kit, detaches translation and switches only after verification',
+  { skip: process.platform === 'win32' ? 'POSIX private translator and detached shell' : false }, async t => {
+    const { installed } = require('../../../tools/lift/installed.cjs');
+    const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'installed-lift-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const env = { HOME: root, PATH: process.env.PATH, TMPDIR: root };
+    const kit = path.join(clodeDataDir(env), 'lift');
+    const build = path.join(kit, 'translator');
+    const stage = path.join(kit, 'stage');
+    const work = path.join(kit, 'work');
+    const entry = [require.resolve('../../../libexec/clode-main.cjs')];
+    const hooks = (extra = {}) => installed({ ...env, ...extra }, entry, 'linux-amd64');
+    assert.equal(hooks().chooseLift, undefined);
+    fs.mkdirSync(build, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(stage, { mode: 0o700 });
+    const v = { version: '2.1.353', path: path.join(root, 'guest') };
+    fs.writeFileSync(v.path, 'guest');
+    const sum = sha256Of(v.path);
+    const map = path.join(stage, v.version + '-' + sum + '.map');
+    const manifest = path.join(build, 'translator.manifest');
+    const tool = path.join(build, 'lift-tool');
+    fs.writeFileSync(manifest, 'lift-tool 2\nmemory tlb\n');
+    assert.equal(hooks().chooseLift([v]), null);
+    fs.writeFileSync(tool, `#!/bin/sh
+set -eu
+if [ "$5" = --verify ]; then
+  test "$(cat "$4")" = "translated"
+  echo verified > verified
+  exit
+fi
+echo started > started
+for n in 1 2 3 4 5 6 7 8 9 10; do
+  if test -e proceed; then
+    echo translated > "$4"
+    echo "target=$3 guest=${sum} translator=${sha256Of(manifest)} workers=2" >&2
+    exit
+  fi
+  sleep 1
+done
+exit 1
+`, { mode: 0o700 });
+    fs.rmdirSync(stage);
+    assert.equal(hooks().chooseLift, undefined);
+    assert.equal(typeof hooks({ CLODE_LIFT_MAPS: 'file:///mirror' }).chooseLift, 'function');
+    fs.mkdirSync(stage, { mode: 0o700 });
+    assert.equal(hooks({ CLODE_LIFT: '0' }).chooseLift, undefined);
+    assert.equal(hooks({ CLODE_LIFT_BUILD: 'relative' }).chooseLift, undefined);
+    assert.equal(hooks().chooseLift([v]), null);
+    assert.ok(!fs.existsSync(work) || !fs.readdirSync(work).length);
+    fs.writeFileSync(map, sum + '\nfunctions-v1\n100 101 1\n');
+    assert.equal(hooks({ CLODE_LIFT_BACKGROUND: '0' }).chooseLift([v]), null);
+    assert.ok(!fs.readdirSync(work).length);
+    fs.chmodSync(tool, 0o777);
+    assert.equal(hooks().chooseLift, undefined);
+    fs.chmodSync(tool, 0o700);
+    const pending = () => fs.readdirSync(work).filter(file => file.endsWith('.pending'));
+    const wait = async condition => {
+      for (let i = 0; i < 200 && !condition(); ++i) await new Promise(resolve => setTimeout(resolve, 50));
+      assert.ok(condition(), fs.readdirSync(work).filter(f => f.endsWith('.log'))
+        .map(f => fs.readFileSync(path.join(work, f), 'utf8')).join('\n'));
+    };
+    const missing = installed(env, [path.join(root, 'no-such-entry.cjs')], 'linux-amd64');
+    assert.equal(missing.chooseLift([v]), null);
+    await wait(() => pending().length === 0);
+    // A failed fetch must release its marker so a subsequent launch can retry.
+    fs.unlinkSync(map);
+    const mirror = path.join(root, 'mirror');
+    const fromMirror = () => hooks({ CLODE_LIFT_MAPS: require('node:url').pathToFileURL(mirror).href });
+    assert.equal(fromMirror().chooseLift([v]), null);
+    assert.equal(pending().length, 1);
+    await wait(() => pending().length === 0);
+    assert.ok(!fs.existsSync(path.join(work, 'started')));
+    fs.writeFileSync(map, sum + '\nfunctions-v1\n100 101 1\n');
+    assert.equal(hooks().chooseLift([v]), null);
+    await wait(() => fs.existsSync(path.join(work, 'started')));
+    assert.equal(hooks().chooseLift([v]), null);
+    assert.equal(pending().length, 1);
+    fs.writeFileSync(path.join(work, 'proceed'), '');
+    await wait(() => pending().length === 0);
+    assert.ok(fs.existsSync(path.join(work, 'verified')));
+    const choice = hooks().chooseLift([v]);
+    assert.equal(fs.readFileSync(choice.env.BLINK_LIFT, 'utf8'), 'translated\n');
+    assert.equal(choice.env.BLINK_LIFT_ID_CACHE, undefined);
+    assert.equal(choice.payloadHash, undefined);
+    assert.equal(hooks({ CLODE_LIFT_WORK: work, CLODE_LIFT_STAGE: stage, CLODE_LIFT_BUILD: build,
+      CLODE_LIFT_TRUST_STAT: '1' }).chooseLift([v]).env.BLINK_LIFT_ID_CACHE,
+      path.join(path.dirname(choice.env.BLINK_LIFT), 'guest.id'));
+    const newer = { version: '2.1.354', path: path.join(root, 'newer') };
+    fs.writeFileSync(newer.path, 'new guest');
+    assert.equal(hooks().chooseLift([newer, v]), null);
+    fs.unlinkSync(tool);
+    assert.equal(hooks().chooseLift([v]).env.BLINK_LIFT, choice.env.BLINK_LIFT);
+    const dir = path.dirname(choice.env.BLINK_LIFT);
+    const receipt = fs.readFileSync(path.join(dir, 'receipt'), 'utf8');
+    fs.renameSync(dir, dir + '.early');
+    const first = path.join(dir + '.early', 'receipt');
+    fs.writeFileSync(first, receipt.replace(':', '.early:'));
+    assert.equal(hooks().chooseLift([v]), null);
+    fs.writeFileSync(first, receipt);
+    fs.renameSync(dir + '.early', dir);
+    assert.equal(fromMirror().chooseLift([newer, v]), null);
+    assert.equal(pending().length, 0);
+    fs.writeFileSync(choice.env.BLINK_LIFT, 'broken');
+    assert.equal(hooks().chooseLift([v]), null);
+  });
+
+test('ordinary commands do not become translation workers with background settings', t => {
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-argv-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const entry = require.resolve('../../../libexec/clode-main.cjs');
+  const env = { HOME: root, PATH: process.env.PATH, CLODE_LIFT_WORK: root, CLODE_LIFT_BACKGROUND: '1' };
+  for (const mode of ['--lift-supervise', '--lift-worker']) {
+    const r = spawnSync(process.execPath, [entry, mode, 'not a job'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /unknown/);
+    const launched = spawnSync(process.execPath, [entry, mode, 'not a job'],
+      { env: { ...env, CLODE_FORCE_ROUTE: 'invalid', CLODE_LIFT_JOB: 'unused' },
+        encoding: 'utf8', argv0: 'claude' });
+    assert.equal(launched.status, 1);
+    assert.match(launched.stderr, /cannot be claude|run clode from its entry|CLODE_FORCE_ROUTE/);
+  }
+});

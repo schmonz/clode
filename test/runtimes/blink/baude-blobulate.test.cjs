@@ -153,3 +153,28 @@ test('blobulate-atomic: a failed rename closes the output fd once and removes th
   assert.deepStrictEqual(fs.readdirSync(d).filter((n) => n.includes('.tmp')), []);
   assert.deepStrictEqual(fs.readdirSync(out), ['occupied']);
 });
+
+test('native builder streams payload bytes through tjs:hashing during assembly and reuse', async t => {
+  const prev = globalThis.__clodeTjsHashing;
+  t.after(() => {
+    if (prev === undefined) delete globalThis.__clodeTjsHashing;
+    else globalThis.__clodeTjsHashing = prev;
+  });
+  const calls = [];
+  globalThis.__clodeTjsHashing = { createHash(name) {
+    const h = crypto.createHash(name);
+    const chunks = [];
+    calls.push(chunks);
+    return {
+      update(bytes) { chunks.push(bytes.length); h.update(bytes); },
+      digest() { return h.digest('hex'); },
+    };
+  } };
+  const d = tmpdir(t);
+  const inputs = fixedInputs(d);
+  const out = path.join(d, 'baude');
+  const { payloadHash } = require('../../../libexec/baude-blobulate.cjs');
+  assert.strictEqual((await blobulateBaude({ ...inputs, out })).sha256, GOLDEN_SHA);
+  assert.strictEqual(payloadHash(inputs.loader, inputs.claude), GOLDEN_SHA);
+  assert.deepStrictEqual(calls, [[3, 4], [3, 4]]);
+});
