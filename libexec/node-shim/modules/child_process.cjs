@@ -65,7 +65,7 @@
 //   extend test-first if a real call site needs it.
 const { EventEmitter } = require('node:events');
 const path = require('node:path');
-const { Readable } = require('node:stream');
+const { Readable, Duplex } = require('node:stream');
 const { writeSyncFdBytes } = require('../internal/stdio-write.cjs');
 const FSS = globalThis.__tjs_fs_sync;
 
@@ -145,10 +145,18 @@ function normSlot(v, def) {
 function normStdio(opts) {
   const s = opts.stdio;
   const one = (i, def) => Array.isArray(s) ? (s[i] ?? def) : (s ?? def);
+  const extra = [];
+  if (Array.isArray(s) && s.length > 3) {
+    for (let i = 3; i < s.length; i++) {
+      const v = s[i];
+      extra.push(v === undefined || v === null ? 'ignore' : normSlot(v, 'pipe'));
+    }
+  }
   return {
     stdin: normSlot(one(0, 'pipe'), 'pipe'),
     stdout: normSlot(one(1, 'pipe'), 'pipe'),
     stderr: normSlot(one(2, 'pipe'), 'pipe'),
+    extra,
   };
 }
 
@@ -282,6 +290,7 @@ function spawn(file, args = [], opts = {}) {
   // this engine, contrary to the old assumption).
   const env = filterUndefinedEnv(opts.env || tjs.env);
   const stdio = normStdio(opts);
+  const hasExtraStdio = Array.isArray(globalThis.__tjs_spawn_options) && globalThis.__tjs_spawn_options.includes('extraStdio');
   const shelled = applyShell(file, args, opts);
   file = shelled.file; args = shelled.args;
   const winVerbatim = !!shelled.__winVerbatim;
@@ -291,6 +300,7 @@ function spawn(file, args = [], opts = {}) {
   try {
     proc = tjs.spawn([resolveExe(file, env, opts.cwd), ...args], {
       cwd: opts.cwd, env, stdin: stdio.stdin, stdout: stdio.stdout, stderr: stdio.stderr,
+      ...(stdio.extra.length > 0 && hasExtraStdio ? { extraStdio: stdio.extra } : {}),
       uid: opts.uid, gid: opts.gid,
       detached: !!engineOpts.detached, windowsHide: !!engineOpts.windowsHide,
       windowsVerbatimArguments: winVerbatim || !!engineOpts.windowsVerbatimArguments,
@@ -349,6 +359,13 @@ function spawn(file, args = [], opts = {}) {
     child.stdout = stdio.stdout === 'pipe' ? mkEndedReadable() : null;
     child.stderr = stdio.stderr === 'pipe' ? mkEndedReadable() : null;
     child.stdin = stdio.stdin === 'pipe' ? mkEndedWritable() : null;
+    child.stdio = [child.stdin, child.stdout, child.stderr, ...stdio.extra.map((v) => {
+      if (v !== 'pipe') return null;
+      const d = new Duplex({ read() {}, write(_c, _e, cb) { cb(); } });
+      d.push(null);
+      d.destroy();
+      return d;
+    })];
     child.kill = () => false;
     child.ref = () => {}; child.unref = () => {};
     const launchErr = launchError(err, 'spawn', file, args);
@@ -501,6 +518,60 @@ function spawn(file, args = [], opts = {}) {
     return w;
   };
   child.stdin = wrapWritable(proc.stdin);
+  const wrapDuplex = (pair, which) => {
+    if (!pair) return null;
+    drainsLeft++;
+    const enc = new TextEncoder();
+    let writer = null;
+    let wClosed = false;
+    const getW = () => { if (!writer) { try { writer = pair.writable.getWriter(); } catch { /* locked/closed */ } } return writer; };
+    const closeW = (abort) => {
+      if (wClosed) return;
+      wClosed = true;
+      try { const wr = getW(); if (wr) (abort && wr.abort ? wr.abort() : wr.close()).catch(() => {}); } catch { /* ignore */ }
+    };
+    const d = new Duplex({
+      read() {},
+      write(chunk, _enc, cb) {
+        try {
+          const bytes = Buffer.isBuffer(chunk) ? new Uint8Array(chunk) : enc.encode(String(chunk));
+          const wr = getW();
+          if (wr) wr.write(bytes).catch((e) => { if (!d.destroyed) d.emit('error', e); });
+        } catch (e) { queueMicrotask(() => { if (!d.destroyed) d.emit('error', e); }); }
+        if (typeof cb === 'function') cb();
+      },
+      final(cb) { closeW(false); if (typeof cb === 'function') cb(); },
+    });
+    d.unref = () => d;
+    d.ref = () => d;
+    const baseDestroy = d.destroy.bind(d);
+    d.destroy = (err) => {
+      if (d.destroyed) return d;
+      try { d._reader && d._reader.cancel(); } catch { /* already closed */ }
+      closeW(true);
+      return baseDestroy(err);
+    };
+    (async () => {
+      try {
+        const reader = pair.readable.getReader();
+        d._reader = reader;
+        for (;;) {
+          if (d.destroyed) break;
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (value) d.push(Buffer.from(value));
+        }
+        trace('stream end', file, which);
+        d.push(null);
+      } catch (e) { trace('stream error', file, which, String(e)); if (!d.destroyed) d.emit('error', e); }
+      finally { drainsLeft--; closeOnceDrained(); }
+    })();
+    return d;
+  };
+  const extraStreams = Array.isArray(proc.extraStdio)
+    ? proc.extraStdio.map((pair, i) => wrapDuplex(pair, `stdio:${3 + i}`))
+    : [];
+  child.stdio = [child.stdin, child.stdout, child.stderr, ...extraStreams];
   child.killed = false;
   child.kill = (sig) => {
     try { proc.kill(sig === undefined ? undefined : killSignalName(sig)); child.killed = true; return true; } catch { return false; }
@@ -560,7 +631,7 @@ function spawn(file, args = [], opts = {}) {
       closeArgs = [code, signal];
       if (drainsLeft > 0) {
         const endReader = (rd) => { try { if (rd && rd._reader) rd._reader.cancel(); } catch { /* already closed */ } };
-        orphanTimer = setTimeout(() => { orphanTimer = null; endReader(child.stdout); endReader(child.stderr); }, ORPHAN_PIPE_GRACE_MS);
+        orphanTimer = setTimeout(() => { orphanTimer = null; endReader(child.stdout); endReader(child.stderr); for (const s of extraStreams) endReader(s); }, ORPHAN_PIPE_GRACE_MS);
       }
       closeOnceDrained();
       // RECIPE G6: a 'pipe' stdin the caller never wrote to and never

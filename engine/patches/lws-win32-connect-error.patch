@@ -1,0 +1,21 @@
+diff --git a/lib/core-net/client/connect3.c b/lib/core-net/client/connect3.c
+--- a/lib/core-net/client/connect3.c
++++ b/lib/core-net/client/connect3.c
+@@ -302,6 +302,16 @@ lws_client_connect_check(struct lws *wsi, lws_sockfd_type fd, int *real_errno)
+ 
+ 	if (FD_ISSET(fd, &except_set)) {
+ 		/* Failed to connect */
+-		lwsl_wsi_notice(wsi, "connect failed, select exception fd set");
++		/*
++		 * CLODE (lws-win32-connect-error): read SO_ERROR so Windows reports
++		 * the real Winsock error (e.g. WSAECONNREFUSED) instead of leaving
++		 * *real_errno at 0 ("conn fail: wsaerrno 0").
++		 */
++		int e = 0;
++		int sl = sizeof(e);
++		if (!getsockopt(fd, SOL_SOCKET, SO_ERROR, (char *)&e, &sl) && e)
++			*real_errno = e;
++		lwsl_wsi_notice(wsi, "connect failed, select exception fd set (%s)",
++				lws_errno_describe(*real_errno, t16, sizeof(t16)));
+ 		return LCCCR_FAILED;
+ 	}

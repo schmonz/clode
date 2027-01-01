@@ -47,12 +47,12 @@ function writeProg(body) {
 // Members upstream feature-detects (typeof / === undefined) whose absence takes a reported fallback; a stub would
 // switch the fallback off and claim a capability the shim lacks. Each is reviewed in
 // libexec/inspect-claude-bundle.cjs KNOWN_BUN_ANT with its call site.
-const MUST_STAY_ABSENT = ['getPeerUid', 'getPeerPid', 'setDumpable', 'memoryPressureLevel', 'waitForUrlEvent',
+const MUST_STAY_ABSENT = ['setDumpable', 'memoryPressureLevel', 'waitForUrlEvent',
   'loginTty', 'posixFsAt', 'stringifyToBytes', 'stringifyToBytesFallbacks', 'ttyName', 'withThreadWorkingDirectory',
   'windowsFolderSecurity', 'windowsProcessCreationTime', 'windowsProcessList', 'windowsSandboxDeniesArg',
   'windowsFsAt', 'windowsProcessPin', 'windowsProcessUnpin'];
 
-test('Bun.ant carries CellSegmenter and isVmContextGlobal and NOTHING else, so every capability probe reads false', (t) => {
+test('Bun.ant carries CellSegmenter, getPeerPid, getPeerUid, and isVmContextGlobal and NOTHING else', (t) => {
   if (skipUnlessTjs(t)) return;
   const f = writeProg(`
     console.log('members:' + JSON.stringify(Object.keys(Bun.ant).sort()));
@@ -66,9 +66,8 @@ test('Bun.ant carries CellSegmenter and isVmContextGlobal and NOTHING else, so e
   `);
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /members:\["CellSegmenter","isVmContextGlobal"\]/,
-    'Bun.ant must hold exactly CellSegmenter and isVmContextGlobal: any other member is a stub of a'
-    + ' syscall-backed method, and upstream feature-detects those');
+  assert.match(r.stdout, /members:\["CellSegmenter","getPeerPid","getPeerUid","isVmContextGlobal"\]/,
+    'Bun.ant must hold exactly CellSegmenter, getPeerPid, getPeerUid, and isVmContextGlobal');
   assert.match(r.stdout, /segmenter:function/);
   // inspect-claude-bundle derives "what bun-shim provides" from bun-shim's SOURCE TEXT
   // (it must not require() the shim). That derivation is only trustworthy if it agrees
@@ -77,34 +76,62 @@ test('Bun.ant carries CellSegmenter and isVmContextGlobal and NOTHING else, so e
   const runtime = JSON.parse(r.stdout.match(/members:(\[.*\])/)[1]);
   assert.deepStrictEqual(shimBunAntMembers(), runtime,
     'shimBunAntMembers() (text-derived) disagrees with Object.keys(Bun.ant) at runtime');
-  assert.match(r.stdout, /probe:false/,
-    'upstream\'s peer-credential capability probe must evaluate false under the shim');
+  assert.match(r.stdout, /probe:true/,
+    'upstream\'s peer-credential capability probe should now evaluate true with real getPeerPid/getPeerUid');
   for (const k of MUST_STAY_ABSENT) {
     assert.match(r.stdout, new RegExp(`${k}:undefined`), `Bun.ant.${k} must stay absent`);
   }
 });
 
-test('the peer-credential call sites are still behind node-shim walls', (t) => {
+test('net.createServer and net.connect({ path }) support real Unix-domain sockets with real peer credentials', (t) => {
   if (skipUnlessTjs(t)) return;
-  // If EITHER of these stops throwing, upstream's peer-credential code becomes
-  // reachable and the "absent is harmless" half of the Bun.ant decision expires.
+  if (process.platform === 'win32') { t.skip('Unix-domain peer credentials are POSIX-only'); return; }
+  const sockPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'uds-cred-')), 's.sock');
   const f = writeProg(`
     const net = require('net');
-    let c = 'NO-THROW'; try { net.connect({ path: '/tmp/nope.sock' }); } catch (e) { c = 'THREW'; }
-    console.log('connect:' + c);
-    let srv = 'NO-THROW'; try { net.createServer(() => {}); } catch (e) { srv = 'THREW'; }
-    console.log('server:' + srv);
+    const fs = require('fs');
+    const sockPath = ${JSON.stringify(sockPath)};
+    const bad = (() => { try { Bun.ant.getPeerUid(-1); return 'no-throw'; } catch (e) { return e.code; } })();
+    const srv = net.createServer((c) => {
+      const fd = c._handle && c._handle.fd;
+      const uid = Bun.ant.getPeerUid(fd);
+      const pid = Bun.ant.getPeerPid(fd);
+      c.write(JSON.stringify({ fd: typeof fd === 'number' && fd >= 0, uid, pid }));
+      c.end();
+    });
+    srv.listen(sockPath, () => {
+      const addr = srv.address();
+      const cli = net.connect({ path: sockPath });
+      let data = '';
+      cli.on('data', (d) => { data += d.toString(); });
+      cli.on('end', () => {
+        const cfd = cli._handle && cli._handle.fd;
+        const cUid = Bun.ant.getPeerUid(cfd);
+        const cPid = Bun.ant.getPeerPid(cfd);
+        srv.close(() => {
+          console.log(JSON.stringify({
+            bad,
+            addr,
+            existsAfterClose: fs.existsSync(sockPath),
+            srv: JSON.parse(data),
+            cli: { fd: typeof cfd === 'number' && cfd >= 0, uid: cUid, pid: cPid },
+            myUid: process.getuid(),
+            myPid: process.pid,
+          }));
+        });
+      });
+    });
   `);
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stdout, /connect:THREW/,
-    'net.connect no longer throws — the UDS client that calls Bun.ant.getPeerPid is now'
-    + ' reachable, and upstream REFUSES TO SEND when the peer pid cannot be read.'
-    + ' Re-take the Bun.ant decision (libexec/bun-shim.cjs, beside spawnSync).');
-  // Round 3 (M1): net.createServer EXISTS now, as a stub that throws naming the gap ("quaude does not support the
-  // sandbox yet"). Throwing at the call is the same wall: the daemon never gets a server to listen on.
-  assert.match(r.stdout, /server:THREW/,
-    'net.createServer no longer throws — the daemon that calls Bun.ant.getPeerUid is now'
-    + ' reachable, and upstream\'s uid check FAILS OPEN when the lookup throws.'
-    + ' Re-take the Bun.ant decision (libexec/bun-shim.cjs, beside spawnSync).');
+  const got = JSON.parse(r.stdout.trim().split('\n').pop());
+  assert.strictEqual(got.bad, 'EBADF');
+  assert.strictEqual(got.addr, sockPath);
+  assert.strictEqual(got.existsAfterClose, false);
+  assert.strictEqual(got.srv.fd, true);
+  assert.strictEqual(got.srv.uid, got.myUid);
+  assert.strictEqual(got.srv.pid, got.myPid);
+  assert.strictEqual(got.cli.fd, true);
+  assert.strictEqual(got.cli.uid, got.myUid);
+  assert.strictEqual(got.cli.pid, got.myPid);
 });

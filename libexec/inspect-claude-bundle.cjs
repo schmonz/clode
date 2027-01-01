@@ -163,10 +163,8 @@ const BUN_ANT_API = /\bBun\.ant\??\.([A-Za-z_$][A-Za-z0-9_$]*)/g;
 // scanner that stopped matching, not to assert a particular upstream shape --
 // but a carve reporting 3 or fewer is now known to be below every real bundle.
 const KNOWN_BUN_ANT = new Map([
-  ['getPeerUid', 'SO_PEERCRED/LOCAL_PEERCRED on a UDS. Upstream gates the whole '
-    + 'peer-credential capability on `typeof Bun.ant?.getPeerPid === "function"`, so '
-    + 'absent is the answer that turns the capability off cleanly. Do NOT stub it.'],
-  ['getPeerPid', 'the same capability probe as getPeerUid; see bun-shim\'s Bun.ant note.'],
+  // getPeerUid / getPeerPid are implemented in bun-shim.cjs over __tjs_peer_cred (txiki-pipe-uds-peercred.patch)
+  // alongside real Unix-domain sockets in node-shim's net.cjs (no longer accepted absent).
   ['memoryPressureLevel', 'macOS memory-pressure level; read for telemetry, absence is '
     + 'a missing datapoint and nothing else.'],
   // CellSegmenter is NOT here any more, and its absence from this table is the

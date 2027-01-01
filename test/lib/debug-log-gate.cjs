@@ -39,11 +39,6 @@ const { findings, shape } = require('./debug-log-scan.cjs');
 // match both ways (test/fidelity/debug-log-errors.test.cjs holds every entry to its example). Each is a RULED or
 // FILED divergence, and its reason names where: the backlog item whose closing retires it. Adding one is a decision; never "noise".
 const KNOWN = Object.freeze([
-  { match: /\[uds-messaging\] Failed to create server: Error: quaude does not support the sandbox yet: net\.createServer/,
-    reason: 'net.createServer is an honest throwing stub (USER ruling M1, 2026-11-18; test/shim-surface/golden.json, the '
-      + 'http.request/net.createServer note; BACKLOG "`net.createServer` is a named throwing stub"): quaude serves no UDS '
-      + 'messaging socket',
-    example: '2026-11-23T13:29:30.313Z [ERROR] [uds-messaging] Failed to create server: Error: quaude does not support the sandbox yet: net.createServer' },
   { match: /is configured to go through the proxy .* but this client cannot tunnel TLS through a proxy/,
     reason: 'ERR_SHIM_HTTPS_PROXY_UNSUPPORTED, the honest refusal of an https origin through an HTTP(S)_PROXY (BACKLOG '
       + '"HTTP(S)_PROXY is silently ignored under quaude", its STILL OPEN half: the engine cannot start TLS on the CONNECT '

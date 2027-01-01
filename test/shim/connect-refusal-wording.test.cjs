@@ -127,11 +127,22 @@ test('lws raises APPEND_HANDSHAKE_HEADER before it writes the request; "closed b
 test('bun-shim answers the engine\'s refused-connect wording ECONNREFUSED, and only that wording', () => {
   const { _bunFetchError } = require('../../libexec/bun-shim.cjs');
   const want = { code: 'ECONNREFUSED', message: 'ECONNREFUSED: Unable to connect. Is the computer able to access the url?' };
-  for (const reason of [ENGINE_WORDING, 'conn fail: ECONNREFUSED']) {
+  for (const reason of [ENGINE_WORDING, 'conn fail: ECONNREFUSED', 'conn fail: WSAECONNREFUSED']) {
     const e = _bunFetchError(new TypeError(`Network request failed: ${reason}`));
     assert.deepStrictEqual({ code: e.code, message: e.message }, want, reason);
     assert.ok(e instanceof TypeError);
   }
   const sentClose = new TypeError('Network request failed: closed before established');
   assert.strictEqual(_bunFetchError(sentClose), sentClose, 'the bare reason (a sent request) is not a refused connect');
+  const unknownWsa = new TypeError('Network request failed: conn fail: wsaerrno 0');
+  assert.strictEqual(_bunFetchError(unknownWsa), unknownWsa, 'an unknown Winsock errno is not rewritten as ECONNREFUSED');
+});
+
+test('lws-win32-connect-error reads SO_ERROR on Windows select exception, and proxied ws strips WSA', () => {
+  const lwsPatch = fs.readFileSync(path.join(REPO, 'engine/patches/lws-win32-connect-error.patch'), 'utf8');
+  assert.match(lwsPatch, /FD_ISSET\(fd, &except_set\)/);
+  assert.match(lwsPatch, /getsockopt\(fd, SOL_SOCKET, SO_ERROR, \(char \*\)&e, &sl\)/);
+  assert.match(lwsPatch, /\*real_errno = e;/);
+  const bunShim = fs.readFileSync(path.join(REPO, 'libexec/bun-shim.cjs'), 'utf8');
+  assert.match(bunShim, /const dial = \/conn fail: \(\?:WSA\)\?\(E\[A-Z0-9\]\+\)\/\.exec\(m\);/);
 });

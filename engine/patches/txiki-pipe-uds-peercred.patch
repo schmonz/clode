@@ -1,0 +1,288 @@
+# PIPE-UDS-PEERCRED: synchronous PipeServerSocket bind/boundAddress, BaseStreamSocket#fileno, and
+# globalThis.__tjs_peer_cred(fd) for Unix-domain socket peer credentials (SO_PEERCRED / LOCAL_PEEREID / getpeereid +
+# LOCAL_PEERPID / getpeerucred).
+#
+# Backs node:net Unix-domain Socket/Server (r._handle.fd) and Bun.ant.getPeerUid/getPeerPid so upstream peer-messaging
+# and the daemon peer-uid check run for real instead of behind throwing stubs.
+#
+# src/js/core/direct-sockets/{pipe,utils}.js (after txiki-direct-sockets-sync-bind.patch) and src/vm.c (after
+# txiki-connect-next-address.patch): LAST in TXIKI_PATCH_ORDER.
+#
+--- a/src/js/core/direct-sockets/pipe.js
++++ b/src/js/core/direct-sockets/pipe.js
+@@ -14,6 +14,15 @@
+         localAddress: localAddr,
+         remoteAddress: remoteAddr,
+     };
++}
++
++
++function safePipeName(fn) {
++    try {
++        return fn();
++    } catch {
++        return '';
++    }
+ }
+ 
+ 
+@@ -34,8 +43,8 @@
+         try {
+             await this._connect(path, options.signal);
+ 
+-            const localAddr = handle.getsockname();
+-            const remoteAddr = handle.getpeername();
++            const localAddr = safePipeName(() => handle.getsockname());
++            const remoteAddr = safePipeName(() => handle.getpeername());
+ 
+             return {
+                 ...this._buildOpenedInfo(),
+@@ -58,10 +67,22 @@
+ 
+         super(new core.Pipe());
+ 
+-        this[kSetOpened](this.#bind(path, options));
++        // Bind and listen synchronously (matching TCPServerSocket on an IP literal) so
++        // EADDRINUSE/ENOENT/EACCES throw at once and boundAddress answers immediately.
++        const bound = this.#bindNow(path, options);
++
++        this.#bound = bound;
++        this[kSetOpened](Promise.resolve(bound));
+     }
+ 
+-    async #bind(path, options) {
++    #bound;
++
++    // { localAddress } once bound, else undefined.
++    get boundAddress() {
++        return this.#bound ? { localAddress: this.#bound.localAddress } : undefined;
++    }
++
++    #bindNow(path, options) {
+         const handle = this[kGetHandle]();
+ 
+         try {
+@@ -73,7 +94,7 @@
+ 
+             const readable = this._createAcceptStream(createSocket);
+ 
+-            const localAddr = handle.getsockname();
++            const localAddr = safePipeName(() => handle.getsockname()) || path;
+ 
+             return {
+                 readable,
+--- a/src/js/core/direct-sockets/utils.js
++++ b/src/js/core/direct-sockets/utils.js
+@@ -82,6 +82,15 @@
+ 
+     ref() {
+         this.#handle.ref();
++    }
++
++    // OS descriptor behind this stream (-1 once closed or unavailable), for net.Socket._handle.fd.
++    get fileno() {
++        try {
++            return this.#handle.fileno();
++        } catch {
++            return -1;
++        }
+     }
+ 
+     [kRejectClosed](error) {
+@@ -392,8 +401,11 @@
+         // are properly installed, while ending up as an instance of SocketClass.
+         const socket = Reflect.construct(BaseStreamSocket, [ clientHandle ], SocketClass);
+ 
+-        const localAddr = clientHandle.getsockname();
+-        const remoteAddr = clientHandle.getpeername();
++        let localAddr = '';
++        let remoteAddr = '';
++
++        try { localAddr = clientHandle.getsockname(); } catch { /* unbound peer/local pipe */ }
++        try { remoteAddr = clientHandle.getpeername(); } catch { /* unbound peer/local pipe */ }
+ 
+         socket[kSetOpened](Promise.resolve({
+             ...socket._buildOpenedInfo(),
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -22,6 +22,10 @@
+  * THE SOFTWARE.
+  */
+ 
++#if defined(__linux__) && !defined(_GNU_SOURCE)
++#define _GNU_SOURCE
++#endif
++
+ #include "mem.h"
+ #include "private.h"
+ #include "tjs.h"
+@@ -40,6 +44,19 @@
+ #include <fcntl.h>
+ #include <io.h>
+ #include <windows.h>
++#endif
++#ifndef _WIN32
++#include <errno.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#if defined(__sun)
++#include <ucred.h>
++#endif
++#if defined(__FreeBSD__)
++#include <sys/param.h>
++#include <sys/ucred.h>
++#endif
+ #endif
+ 
+ #ifdef NDEBUG
+@@ -429,6 +446,137 @@
+     JS_DefinePropertyValueStr(ctx, obj, "egid", JS_NewUint32(ctx, (uint32_t) getegid()), JS_PROP_C_W_E);
+ #endif
+     return obj;
++}
++
++/* CLODE (pipe-uds-peercred): __tjs_peer_cred(fd) -> { uid, pid } (each field present when the OS reports it),
++ * or { error } naming libuv's code. Backs Bun.ant.getPeerUid(fd) and Bun.ant.getPeerPid(fd) on Unix-domain sockets. */
++static JSValue tjs__peer_cred_global(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    int32_t fd;
++    if (argc < 1 || JS_ToInt32(ctx, &fd, argv[0])) {
++        return JS_EXCEPTION;
++    }
++    JSValue obj = JS_NewObject(ctx);
++#if defined(_WIN32)
++    JS_DefinePropertyValueStr(ctx, obj, "error", JS_NewString(ctx, "ENOTSUP"), JS_PROP_C_W_E);
++    return obj;
++#else
++    if (fd < 0) {
++        JS_DefinePropertyValueStr(ctx, obj, "error", JS_NewString(ctx, "EBADF"), JS_PROP_C_W_E);
++        return obj;
++    }
++    int have_uid = 0, have_pid = 0;
++    uint32_t uid = 0;
++    int32_t pid = 0;
++    int err = 0;
++#if defined(__APPLE__)
++    uid_t euid = 0;
++    gid_t egid = 0;
++    if (getpeereid(fd, &euid, &egid) == 0) {
++        have_uid = 1;
++        uid = (uint32_t) euid;
++    } else {
++        err = errno;
++    }
++#ifdef LOCAL_PEERPID
++    pid_t ppid = 0;
++    socklen_t plen = sizeof(ppid);
++    if (getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &ppid, &plen) == 0 && ppid > 0) {
++        have_pid = 1;
++        pid = (int32_t) ppid;
++    } else if (!err) {
++        err = errno;
++    }
++#endif
++#elif defined(__NetBSD__) && defined(LOCAL_PEEREID)
++    struct unpcbid cred;
++    socklen_t len = sizeof(cred);
++    if (getsockopt(fd, 0, LOCAL_PEEREID, &cred, &len) == 0) {
++        have_uid = 1;
++        uid = (uint32_t) cred.unp_euid;
++        if (cred.unp_pid > 0) {
++            have_pid = 1;
++            pid = (int32_t) cred.unp_pid;
++        }
++    } else {
++        err = errno;
++    }
++#elif defined(__OpenBSD__) && defined(SO_PEERCRED)
++    struct sockpeercred cred;
++    socklen_t len = sizeof(cred);
++    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0) {
++        have_uid = 1;
++        uid = (uint32_t) cred.uid;
++        if (cred.pid > 0) {
++            have_pid = 1;
++            pid = (int32_t) cred.pid;
++        }
++    } else {
++        err = errno;
++    }
++#elif defined(__FreeBSD__) || defined(__DragonFly__)
++    uid_t euid = 0;
++    gid_t egid = 0;
++    if (getpeereid(fd, &euid, &egid) == 0) {
++        have_uid = 1;
++        uid = (uint32_t) euid;
++    } else {
++        err = errno;
++    }
++#if defined(__FreeBSD__) && defined(LOCAL_PEERCRED) && defined(__FreeBSD_version) && __FreeBSD_version >= 1300000
++    struct xucred cred;
++    socklen_t len = sizeof(cred);
++    if (getsockopt(fd, 0, LOCAL_PEERCRED, &cred, &len) == 0 && cred.cr_version == XUCRED_VERSION && cred.cr_pid > 0) {
++        have_pid = 1;
++        pid = (int32_t) cred.cr_pid;
++    } else if (!err) {
++        err = errno;
++    }
++#endif
++#elif defined(__sun)
++    ucred_t *uc = NULL;
++    if (getpeerucred(fd, &uc) == 0 && uc != NULL) {
++        uid_t euid = ucred_geteuid(uc);
++        pid_t ppid = ucred_getpid(uc);
++        if (euid != (uid_t) -1) {
++            have_uid = 1;
++            uid = (uint32_t) euid;
++        }
++        if (ppid > 0) {
++            have_pid = 1;
++            pid = (int32_t) ppid;
++        }
++        ucred_free(uc);
++    } else {
++        err = errno;
++    }
++#elif defined(SO_PEERCRED) && defined(__linux__)
++    struct ucred cred;
++    socklen_t len = sizeof(cred);
++    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) == 0) {
++        have_uid = 1;
++        uid = (uint32_t) cred.uid;
++        if (cred.pid > 0) {
++            have_pid = 1;
++            pid = (int32_t) cred.pid;
++        }
++    } else {
++        err = errno;
++    }
++#else
++    err = ENOTSUP;
++#endif
++    if (!have_uid && !have_pid) {
++        JS_DefinePropertyValueStr(ctx, obj, "error", JS_NewString(ctx, uv_err_name(err ? -err : UV_ENOTSUP)), JS_PROP_C_W_E);
++        return obj;
++    }
++    if (have_uid) {
++        JS_DefinePropertyValueStr(ctx, obj, "uid", JS_NewUint32(ctx, uid), JS_PROP_C_W_E);
++    }
++    if (have_pid) {
++        JS_DefinePropertyValueStr(ctx, obj, "pid", JS_NewInt32(ctx, pid), JS_PROP_C_W_E);
++    }
++    return obj;
++#endif
+ }
+ 
+ /* CLODE (process-globals): __tjs_memory_usage() -> { rss, available, constrained } in bytes: uv_resident_set_memory,
+@@ -720,6 +868,11 @@
+          * fails, in the resolver's order, as native Bun does (txiki-connect-next-address.patch, and build-tjs.cjs's
+          * fixupHttpclientAsyncDns for fetch). */
+         JS_DefinePropertyValueStr(ctx, global, "__tjs_connect_next_address", JS_TRUE, JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx,
++                                  global,
++                                  "__tjs_peer_cred",
++                                  JS_NewCFunction(ctx, tjs__peer_cred_global, "__tjs_peer_cred", 1),
++                                  JS_PROP_C_W_E);
+         JS_FreeValue(ctx, global);
+     }
+     JS_DefinePropertyValueStr(ctx,

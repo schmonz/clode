@@ -81,20 +81,19 @@ test('a request with its own createConnection does not go to the environment\'s 
 });
 
 // What this engine cannot do is refused by name, from the call, before anything is sent.
-test('net.connect and tls.connect refuse by name a unix socket, and TLS over a caller\'s socket', (t) => {
+test('tls.connect refuses by name a unix socket, and TLS over a caller\'s socket', (t) => {
   if (skipUnlessTjs(t)) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-netr-'));
   try {
     const f = path.join(dir, 'r.cjs');
     fs.writeFileSync(f, `const net = require('net'); const tls = require('tls');
       const code = (fn) => { try { fn(); return 'NO THROW'; } catch (e) { return [e.code, e.option]; } };
-      console.log(JSON.stringify([code(() => net.connect('/tmp/x.sock')), code(() => net.connect({ path: '/tmp/x.sock' })),
-        code(() => tls.connect({ path: '/tmp/x.sock' })), code(() => tls.connect({ socket: new net.Socket() })), code(() => new tls.TLSSocket(new net.Socket())),
+      console.log(JSON.stringify([code(() => tls.connect({ path: '/tmp/x.sock' })), code(() => tls.connect({ socket: new net.Socket() })), code(() => new tls.TLSSocket(new net.Socket())),
         code(() => tls.connect({ port: 1, checkServerIdentity() {} })) ]));`);
     const [cmd, argv] = engineSpawn(['run', LOADER, f]);
     const got = run(cmd, argv, {}, 'shim');
     const REF = 'ERR_SHIM_UNSUPPORTED_OPTION';
-    assert.deepStrictEqual(got.map((x) => (x[1] ? x : [x[0]])), [[REF, 'path'], [REF, 'path'], [REF, 'path'], [REF, 'socket'], [REF, 'socket'], ['ERR_SHIM_HTTPS_UNSUPPORTED_TLS_OPTION']]);
+    assert.deepStrictEqual(got.map((x) => (x[1] ? x : [x[0]])), [[REF, 'path'], [REF, 'socket'], [REF, 'socket'], ['ERR_SHIM_HTTPS_UNSUPPORTED_TLS_OPTION']]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

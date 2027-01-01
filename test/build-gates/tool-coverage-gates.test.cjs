@@ -1130,10 +1130,7 @@ const DRIVEN_CELLS = [
 ];
 // THE PINNED DIVERGENCES (final-review M1): tools whose claimed cells hold quaude to a NAMED difference from native's
 // answer, each in a driver file that names it. Counted apart in the verdict.
-const PINNED_DIVERGENCES = [
-  { tool: 'ListAgents', file: 'test/fidelity/tools-local.test.cjs', why: 'no UDS messaging server under quaude: '
-    + 'net.createServer is the shim\'s named throwing stub, so "No reachable agents." without native\'s self-address line' },
-];
+const PINNED_DIVERGENCES = [];
 // THE NOT-APPLICABLE CELLS (ruling E10): a tool x mode where the tool is not registered, proven in a CELL_JOBS job by
 // an assertNotRegistered control (see NOT APPLICABLE at the top). No deadline: the job's run is the evidence.
 // MEASURED on native 2.1.283 darwin-arm64 and a built quaude (2026-11-20): with no --allowedTools, each Task list call

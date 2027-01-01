@@ -2174,10 +2174,29 @@ const Bun = {
   //
   // Recorded in test/shim-surface/golden.json, which no longer lists Bun.ant as
   // a layer-1 gap because the property now exists.
-  ant: { CellSegmenter: _CellSegmenter, isVmContextGlobal: _isVmContextGlobal },
+  ant: { CellSegmenter: _CellSegmenter, isVmContextGlobal: _isVmContextGlobal, getPeerUid: _getPeerUid, getPeerPid: _getPeerPid },
   spawnSync: spawn.sync,
   peek: _peek,
 };
+
+function _peerCred(fd, field) {
+  if (typeof fd !== 'number' || !Number.isInteger(fd)) {
+    throw new TypeError(`peer credential lookup expects an integer fd, got ${typeof fd}`);
+  }
+  const fn = globalThis.__tjs_peer_cred;
+  if (typeof fn !== 'function') {
+    const e = new Error('bun-shim: this engine has no __tjs_peer_cred (it predates txiki-pipe-uds-peercred.patch); rebuild it: ./build.sh --only engine.compile');
+    e.code = 'ERR_CLODE_ENGINE_FLOOR';
+    throw e;
+  }
+  const r = fn(fd);
+  if (r && r.error) {
+    throw Object.assign(new Error(`peer credential lookup failed: ${r.error}`), { code: r.error });
+  }
+  return r && typeof r[field] === 'number' ? r[field] : null;
+}
+function _getPeerUid(fd) { return _peerCred(fd, 'uid'); }
+function _getPeerPid(fd) { return _peerCred(fd, 'pid'); }
 
 // process.versions.bun: what native Bun reports as its own version, Bun.version (1.4.6 at 2.1.337, both read through the
 // native preload oracle). 2.1.337 reads it at RUN time as "is this Bun?" (`function Xh(){return process.versions?.bun!==
@@ -2761,7 +2780,7 @@ function _bunFetchError(e) {
   const m = e && typeof e.message === 'string' ? e.message : '';
   const r = /http_proxy -> (\d{3}[^\n]*)/.exec(m);
   if (r) return Object.assign(new Error(`Proxy refused to open a tunnel: ${r[1].trim()}`), { code: 'ERR_PROXY_TUNNEL' });
-  if (/conn fail: (?:ECONNREFUSED|closed before established)/.test(m)) {
+  if (/conn fail: (?:(?:WSA)?ECONNREFUSED|closed before established)/.test(m)) {
     return Object.assign(new TypeError('ECONNREFUSED: Unable to connect. Is the computer able to access the url?'), { code: 'ECONNREFUSED' });
   }
   return e;
@@ -3113,7 +3132,7 @@ class _EngineWs extends require('events') {
       const m = String((e && e.message) || 'WebSocket error');
       const refusal = /http_proxy -> (\d{3}[^\n]*)/.exec(m);
       const upgrade = /upgrade response not 101: (\d{3})/.exec(m);
-      const dial = /conn fail: (E[A-Z0-9]+)/.exec(m);
+      const dial = /conn fail: (?:WSA)?(E[A-Z0-9]+)/.exec(m);
       const route = policy(target.href) || { host: target.hostname, port: target.port || 443 };
       this._fail(refusal ? new Error(_wsProxyRefusal(target.href, refusal[1].trim()))
         : dial ? Object.assign(new Error(`connect ${dial[1]} ${route.host}:${route.port}`), { code: dial[1], syscall: 'connect', address: route.host, port: Number(route.port) })

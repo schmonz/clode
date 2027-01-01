@@ -107,22 +107,52 @@ console.log(JSON.stringify({ truthy: !!(roots && roots.length > 0) }));`);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { truthy: true });
 });
 
-// M1 (grep-native sandbox round 3, USER: name the gap). Claude Code's sandbox initialization calls net.createServer for
-// its proxies; quaude has no server sockets yet. An honest THROWING stub names the gap, so the bundle's refusal reads
-// "Sandbox is required but failed to initialize: quaude does not support the sandbox yet: net.createServer" instead
-// of "...: not a function". Never a fake server: nothing listens. The peer-credential daemon behind the same call
-// stays unreachable (test/shim/bun-shim-ant-gap.test.cjs).
-test('net.createServer throws, naming the gap: "quaude does not support the sandbox yet: net.createServer"', (t) => {
+// Real net.createServer over both TCP and Unix-domain sockets (backed by TCPServerSocket / PipeServerSocket).
+test('net.createServer listens, echoes, and closes over both TCP and a Unix-domain socket path', (t) => {
   if (skipUnlessTjs(t)) return;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-net-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-net-srv-'));
+  const sockPath = path.join(dir, 'echo.sock');
   const f = path.join(dir, 'srv.cjs');
   fs.writeFileSync(f, `
     const net = require('net');
-    let out = 'NO-THROW';
-    try { net.createServer(() => {}); } catch (e) { out = 'THREW ' + e.message; }
-    console.log(out);
+    const fs = require('fs');
+    const sockPath = ${JSON.stringify(sockPath)};
+    const out = {};
+    const tcp = net.createServer((c) => c.on('data', (d) => c.end(d)));
+    tcp.listen(0, '127.0.0.1', () => {
+      const addr = tcp.address();
+      const c = net.connect(addr.port, '127.0.0.1', () => c.write('tcp-ok'));
+      let buf = '';
+      c.on('data', (d) => { buf += d.toString(); });
+      c.on('end', () => {
+        out.tcp = buf;
+        tcp.close(() => {
+          const uds = net.createServer((u) => u.on('data', (d) => u.end(d)));
+          uds.listen(sockPath, () => {
+            out.udsAddr = uds.address();
+            const uc = net.connect(sockPath, () => uc.write('uds-ok'));
+            let ubuf = '';
+            uc.on('data', (d) => { ubuf += d.toString(); });
+            uc.on('end', () => {
+              out.uds = ubuf;
+              uds.close(() => {
+                out.udsGone = !fs.existsSync(sockPath);
+                console.log(JSON.stringify(out));
+              });
+            });
+          });
+        });
+      });
+    });
   `);
-  const r = runLoader(f);
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.strictEqual(r.stdout.trim(), 'THREW quaude does not support the sandbox yet: net.createServer');
+  try {
+    const r = runLoader(f);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout.trim()), {
+      tcp: 'tcp-ok',
+      udsAddr: sockPath,
+      uds: 'uds-ok',
+      udsGone: true,
+    });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -140,6 +140,18 @@ function makeWriteStream(fd, writeFn) {
   s.uncork = function () {};
   s.destroy = function () { return this; };
   s.setDefaultEncoding = function () { return this; };
+  // node picks stdout/stderr's class from libuv's guess at the fd: a pipe or socket is a net.Socket.
+  const guess = globalThis.__tjs_guess_handle;
+  const kind = typeof guess === 'function' ? guess(fd) : null;
+  if (kind === 'pipe' || kind === 'tcp') {
+    Object.setPrototypeOf(s, require('node:net').Socket.prototype);
+    s.readable = false;
+    s.destroyed = false;
+    s.connecting = false;
+    s._sock = null;
+    s._refed = true;
+    s._writableState = { length: 0, ending: false, finished: false, needDrain: false, highWaterMark: 16384 };
+  }
   return s;
 }
 // isTerminal detection: see internal/terminal-fd.cjs for the empirically-found
@@ -271,7 +283,7 @@ module.exports = {
   // ("'X' is read-only") in strict mode — and the blobulated quaude runs the bundle
   // as compiled-module bytecode, which is always strict. Node stringifies on
   // write (String(v)); delete of a missing key is a no-op returning true.
-  env: new Proxy({}, {
+  env: new Proxy(Object.create(Object.defineProperty({}, 'constructor', { value: (() => { const f = function () {}; Object.defineProperty(f, 'name', { value: '' }); return f; })(), writable: true, configurable: true })), {
     get: (_, k) => (typeof k === 'string' ? envGet(k) : undefined),
     set: (_, k, v) => { if (typeof k === 'string') { try { tjs.env[k] = String(v); } catch { /* setenv failure -> Node throws only on invalid names; swallow */ } } return true; },
     deleteProperty: (_, k) => { if (typeof k === 'string') { try { delete tjs.env[k]; } catch { /* ignore */ } } return true; },
