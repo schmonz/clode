@@ -151,3 +151,54 @@ test('private export requires an absolute environment override and prefers --bui
   assert.match(run(tmp).stderr, /missing-guest/);
   assert.match(run('relative', '--build', tmp).stderr, /missing-guest/);
 });
+
+test('dedicated TLB builds verify the early batch and publish a complete parallel build only on success',
+  { skip: NO_POSIX }, t => {
+    const { local } = require('../../../tools/lift/local.cjs');
+    const { choose, prepareBatches } = require('../../../tools/lift/switch.cjs');
+    const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-tlb-local-'));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const opts = { work: tmp, stage: tmp, build: tmp, target: 'netbsd-arm64' };
+    const v = { version: '2.1.353', path: path.join(tmp, 'guest') };
+    fs.writeFileSync(v.path, 'image');
+    const manifest = 'lift-tool 2\nmemory tlb\n';
+    fs.writeFileSync(path.join(tmp, 'translator.manifest'), manifest);
+    const text = sha('image') + '\nfunctions-v1\n' +
+      Array.from({ length: 65 }, (_, i) => [i + 1, i + 2, 1].join(' ') + '\n').join('');
+    const map = path.join(tmp, v.version + '-' + sha('image') + '.map');
+    fs.writeFileSync(map, text);
+    const prefix = sha(sha('image') + sha(text) + sha(manifest) + opts.target);
+    let fail = true;
+    const calls = [];
+    function run(tool, args) {
+      assert.deepEqual(args.slice(0, 3), [v.path, map, opts.target]);
+      const [file, action, ...rest] = args.slice(3);
+      const cache = path.join(tmp, 'objects');
+      if (action.startsWith('--verify')) {
+        calls.push(action);
+        const early = action === '--verify-prefix';
+        assert.deepEqual(rest, early ? ['64'] : ['--memory', 'tlb']);
+        assert.equal(fs.readFileSync(file, 'utf8'), early ? 'first' : 'full');
+        return { status: !early && fail ? 1 : 0 };
+      }
+      if (args.includes('--batch')) {
+        calls.push('early');
+        assert.deepEqual(args.slice(4), ['--cache', cache, '--batch', '64', '--max-functions', '64']);
+        fs.writeFileSync(path.join(file, prefix + '-00064.so'), 'first');
+      } else {
+        calls.push('full');
+        assert.deepEqual(args.slice(4), ['--cache', cache, '--memory', 'tlb', '--jobs', '2']);
+        fs.writeFileSync(file, 'full');
+      }
+      return { status: 0 };
+    }
+    const build = () => prepareBatches(v, opts, (flags, _, early) => local(flags, run, early));
+    assert.throws(build, /verification failed/);
+    assert.equal(choose([v], opts).partial, true);
+    fail = false;
+    build();
+    assert.deepEqual(calls, ['early', '--verify-prefix', 'full', '--verify', 'full', '--verify']);
+    assert.equal(fs.readFileSync(choose([v], opts).env.BLINK_LIFT, 'utf8'), 'full');
+    fs.writeFileSync(path.join(tmp, 'translator.manifest'), 'lift-tool 2\n');
+    assert.equal(choose([v], opts), null);
+  });

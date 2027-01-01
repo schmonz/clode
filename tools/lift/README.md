@@ -535,6 +535,32 @@ with the same object cache. On a fresh installation a later launch can
 use that prefix while the full job runs. A completed older release takes
 precedence during an upgrade. Only full verification permits export.
 
+### Private TLB builder
+
+Configure a separate translator build with `-DLIFT_TLB_RUNTIME=ON` and
+the usual `BLINK_BUILT` setting. CMake uses Clang to compile the two
+freestanding helpers for x86-64 and baseline Armv8-A. Set
+`-DLIFT_TLB_CLANG=/absolute/path/to/clang` to select the compiler.
+The build needs LLVM ObjCopy support. The translator embeds both objects
+and strips verified libraries through LLVM in process. The manifest
+records the memory mode, object digests and compile flags. Keep this
+manifest with its matching executable.
+
+Point `CLODE_LIFT_BUILD` at the new directory. The same early batch and
+background selection rules apply. Full builds use two workers, reuse
+the function cache and link once. The dedicated tool defaults to a
+4096 MiB budget and TLB verification, including for `--verify-prefix`.
+It rejects register mode and external `--tlb-obj` inputs. Ordinary
+translator builds retain their existing behavior.
+
+To check a dedicated builder, run
+`sh tools/lift/test-tlb-builder.sh BUILD/lift-tool GUEST MAP` with a
+local functions-v1 fixture containing at least two functions. The check
+builds Linux x64 and NetBSD arm64 libraries with an empty tool search path,
+then verifies that the one-function prefix and full library are distinct.
+Only use trusted local guests, maps and build directories. Keep the
+generated libraries and cache private.
+
 ### Private Linux x64 install
 
 For a relocatable trial, use a fresh build directory and the Linux

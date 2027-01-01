@@ -1,4 +1,10 @@
 #include "lift.h"
+#ifdef LIFT_TLB_RUNTIME
+#include "tlb-runtime.inc"
+#include <llvm/ObjCopy/ConfigManager.h>
+#include <llvm/ObjCopy/ObjCopy.h>
+#include <llvm/Object/Binary.h>
+#endif
 #include <llvm/ADT/ScopeExit.h>
 #include <llvm/ADT/StringExtras.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -436,6 +442,28 @@ static Triple targetTriple(StringRef name) {
   fail("unsupported target");
 }
 
+#ifdef LIFT_TLB_RUNTIME
+// Transform the verified image itself, including on relocated installs with
+// no external strip tool. Keep the input mapping intact until writing ends.
+static void stripRuntime(MemoryBuffer &input, const std::string &library) {
+  auto binary = checked(object::createBinary(input.getMemBufferRef()));
+  objcopy::ConfigManager config;
+  std::string temp = library + ".stripped";
+  config.Common.InputFilename = library;
+  config.Common.OutputFilename = temp;
+  config.Common.StripAll = true;
+  std::error_code ec;
+  raw_fd_ostream out(temp, ec);
+  if (ec) fail(ec.message());
+  auto err = objcopy::executeObjcopyOnBinary(config, *binary, out);
+  out.close();
+  bool failed = out.has_error();
+  out.clear_error();
+  if (err) fail(toString(std::move(err)));
+  if (failed || rename(temp.c_str(), library.c_str())) fail("cannot strip TLB library");
+}
+#endif
+
 static void translate(const Image &image, StringRef target, std::string output,
                       const Options &options, Progress &progress,
                       StringRef fileBytes,
@@ -494,10 +522,17 @@ static void translate(const Image &image, StringRef target, std::string output,
   ready.idaddr = image.idaddr;
   ready.id = image.id;
   if (image.memory == MemoryMode::Tlb) {
+#ifdef LIFT_TLB_RUNTIME
+    StringRef runtime = arm ? StringRef(reinterpret_cast<const char *>(tlb_arm64), sizeof tlb_arm64)
+                            : StringRef(reinterpret_cast<const char *>(tlb_x64), sizeof tlb_x64);
+    add("tlb_runtime", runtime);
+    objectBytes += runtime.size();
+#else
     if (options.tlbObj.empty()) fail("--memory tlb requires --tlb-obj PATH");
     auto tlbBuf = readInput(options.tlbObj, 16ull << 20);
     add("tlb_runtime", tlbBuf->getBuffer());
     objectBytes += tlbBuf->getBufferSize();
+#endif
   }
   auto appendResp = [&](StringRef file) {
     files += '"';
@@ -538,6 +573,11 @@ static void translate(const Image &image, StringRef target, std::string output,
     // Strip non-alloc .symtab/.strtab on TLB libraries after pre-strip check.
     if (image.memory == MemoryMode::Tlb) {
       errs() << "pre_strip_bytes=" << unstrippedSize << "\n";
+#ifdef LIFT_TLB_RUNTIME
+      budget.check("strip", (unstrippedSize + 1023) / 1024);
+      stripRuntime(*linked, library);
+      linked.reset();
+#else
       linked.reset();
       std::string stripTool;
       if (auto p = sys::findProgramByName("llvm-strip-22")) stripTool = *p;
@@ -546,6 +586,7 @@ static void translate(const Image &image, StringRef target, std::string output,
       if (stripTool.empty()) fail("missing strip tool for TLB library");
       if (sys::ExecuteAndWait(stripTool, {stripTool, "--strip-all", library}))
         fail("strip failed");
+#endif
       auto stripped = readInput(library, 512ull << 20);
       errs() << "post_strip_bytes=" << stripped->getBufferSize() << "\n";
       verifyStrippedLibrary(stripped->getBuffer(), arm, ready);
@@ -752,6 +793,10 @@ int main(int argc, char **argv) {
       fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory registers|tlb] [--tlb-obj PATH] [--jobs N] [--memory-mib N] [--cache DIR [--batch N [--max-new N | --max-functions N]]]");
     auto start = std::chrono::steady_clock::now();
     Options options;
+#ifdef LIFT_TLB_RUNTIME
+    options.memory = MemoryMode::Tlb;
+    options.budget.limitKiB = 4096 * 1024;
+#endif
     if (verifyTlb) options.memory = MemoryMode::Tlb;
     bool hasLimit = false;
     bool hasJobs = false;
@@ -780,6 +825,10 @@ int main(int argc, char **argv) {
         hasLimit = true;
       } else fail("invalid translation options");
     }
+#ifdef LIFT_TLB_RUNTIME
+    if (options.memory != MemoryMode::Tlb || !options.tlbObj.empty())
+      fail("dedicated TLB builder requires its embedded runtime");
+#endif
     options.budget.check("start", 8192);
 #ifdef LIFT_PRIVATE_INSTALL
     checkInstall();
@@ -801,7 +850,7 @@ int main(int argc, char **argv) {
       }
       orderForPublication(image);
       auto libBytes = readInput(argv[4], 512ull << 20);
-      if (verifyTlb)
+      if (options.memory == MemoryMode::Tlb)
         verifyStrippedLibrary(libBytes->getBuffer(), triple.getArch() == Triple::aarch64, image, true);
       else
         verifyLibrary(libBytes->getBuffer(), triple.getArch() == Triple::aarch64, image);
