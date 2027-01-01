@@ -96,6 +96,7 @@ static int test_basic(void) {
   uint64_t r1 = L_rw64(&word);
   uint64_t r2 = L_rw64(&word);
   uint64_t r3 = L_read64(&word);
+  L_spin(&word);  // Already nonzero, so entry coverage needs no worker scheduling.
   printf("basic: r1=%lu r2=%lu r3=%lu word=%lu\n", r1, r2, r3, word);
   return (r1 == 42 && r2 == 52 && r3 == 52 && word == 52) ? 0 : 1;
 }

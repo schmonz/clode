@@ -69,7 +69,7 @@ function buildGuest(dir) {
   return bin;
 }
 
-function buildLib(dir, guestBin, opts = {}) {
+function buildLib(c, opts = {}, dir = c.tmp) {
   const {
     abi = 2,
     memory = 4,
@@ -77,7 +77,7 @@ function buildLib(dir, guestBin, opts = {}) {
     extraSize = 0,
     name = 'tlblib.so',
   } = opts;
-  const gbytes = fs.readFileSync(guestBin);
+  const gbytes = fs.readFileSync(c.guest);
   const info = parseElf(gbytes);
   const id = info.buildId();
   const syms = {};
@@ -98,6 +98,15 @@ function buildLib(dir, guestBin, opts = {}) {
     [syms.L_xadd64, syms.L_xadd64_end],
     [syms.L_spin, syms.L_spin_end],
   ].sort((a, b) => a[0] - b[0]);
+
+  // LiftLookup probes from the high three bits of the multiplicative hash.
+  const slots = Array(8).fill('.quad 0');
+  for (const name of ['rw64', 'read64', 'write64', 'xadd64', 'spin']) {
+    const pc = syms['L_' + name];
+    let slot = Math.imul(pc, 0x9e3779b1) >>> 29;
+    while (slots[slot] !== '.quad 0') slot = (slot + 1) & 7;
+    slots[slot] = `.long ${pc}, fn_${name}-.Lentries`;
+  }
 
   fs.writeFileSync(src, `
 #include <stdint.h>
@@ -216,12 +225,7 @@ __attribute__((visibility("hidden"))) void *fn_spin(void *mp, uint64_t pc, void 
 }
 
 __asm__(".section .rodata\\n.balign 8\\n.Lentries:\\n"
-        ".long ${syms.L_rw64}, fn_rw64-.Lentries\\n"
-        ".long ${syms.L_read64}, fn_read64-.Lentries\\n"
-        ".long ${syms.L_write64}, fn_write64-.Lentries\\n"
-        ".long ${syms.L_xadd64}, fn_xadd64-.Lentries\\n"
-        ".long ${syms.L_spin}, fn_spin-.Lentries\\n"
-        ".quad 0,0,0\\n"
+        "${slots.join('\\n')}\\n"
         ".Lranges:\\n"
         ${ranges.map(([a, b]) => `".quad ${a},${b}\\n"`).join('')}
         ".Lid:\\n.byte ${Array.from(id.bytes).join(',')}\\n"
@@ -238,7 +242,7 @@ __asm__(".section .rodata\\n.balign 8\\n.Lentries:\\n"
     '-fno-asynchronous-unwind-tables', '-fno-builtin', '-fPIC', '-O2',
     '-Wl,-Bsymbolic', '-Wl,--hash-style=both', '-Wl,-z,noexecstack', '-Wl,-z,norelro',
     '-Wl,--no-undefined', '-Wl,--build-id=none',
-    '-I', process.env.BLINK_BUILT,
+    '-I', c.out,
     src, '-o', out,
   ], { encoding: 'utf8' });
   assert.equal(cc.status, 0, cc.stderr);
@@ -273,12 +277,12 @@ test('lift-tlb: refuses ABI 1 kind 4, non-zero skew, and oversized descriptor', 
     ['nonzero-skew', { abi: 2, memory: 4, skew: 0x20000000000, name: 'skew.so' }, /offset does not fit/],
     ['oversized-desc', { abi: 2, memory: 4, skew: 0, extraSize: 8, name: 'big.so' }, /bad ABI 2 descriptor/],
   ]) {
-    const lib = buildLib(dir, c.guest, opts);
+    const lib = buildLib(c, opts, dir);
     const r = runGuest(c, 'basic', lib, opts.abi === 1 ? { BLINK_LIFT_EXPECTED: undefined } : {});
     assert.equal(r.status, 0, `${label}: ${r.stderr}`);
     assert.match(r.log, want, `${label}: log=${r.log}`);
   }
-  const lib = buildLib(dir, c.guest, { name: 'direct-refuse.so' });
+  const lib = buildLib(c, { name: 'direct-refuse.so' }, dir);
   const rDirect = runGuest(c, 'basic', lib, { BAUDE_MEMORY: 'direct' });
   assert.equal(rDirect.status, 0, `baude-direct: ${rDirect.stderr}`);
   assert.match(rDirect.log, /direct memory requested/, `baude-direct: log=${rDirect.log}`);
@@ -290,7 +294,7 @@ test('lift-tlb: refuses ABI 1 kind 4, non-zero skew, and oversized descriptor', 
 test('lift-tlb: runs fast, miss, cross-page, atomics, faults, SIGBUS, RWX, stale, stress, code change, quiesce, df, forkq, reexec', { skip: TLB_SKIP }, t => {
   const c = setup(t);
   c.guest = buildGuest(c.tmp);
-  const lib = buildLib(c.tmp, c.guest);
+  const lib = buildLib(c);
   // Plain Blink (no BLINK_LIFT) must complete brk() shrink without hanging.
   const rPlain = runGuest(c, 'stress', lib, { BLINK_LIFT: undefined, BLINK_LIFT_EXPECTED: undefined });
   assert.equal(rPlain.status, 0, `plain-stress: rc=${rPlain.status} err=${rPlain.stderr}`);
@@ -302,10 +306,53 @@ test('lift-tlb: runs fast, miss, cross-page, atomics, faults, SIGBUS, RWX, stale
   }
 });
 
+test('lift-tlb: guest calls reach the translated entries', { skip: TLB_SKIP }, t => {
+  const c = setup(t);
+  c.guest = buildGuest(c.tmp);
+  const lib = buildLib(c);
+  const info = parseElf(fs.readFileSync(c.guest));
+  for (const [mode, names] of [
+    ['basic', ['rw64', 'read64', 'spin']],
+    ['atomic', ['xadd64']],
+    ['cross', ['write64']],
+  ]) {
+    const r = runGuest(c, mode, lib, { BLINK_LIFT_TRACE: '1' });
+    assert.equal(r.status, 0, r.stderr);
+    for (const name of names) {
+      const pc = info.sym('L_' + name).toString(16);
+      assert.match(r.log, new RegExp('lift-trace(?:-fault)?: ' + pc + ' '), mode + ': ' + name);
+    }
+  }
+});
+
+test('lift-tlb: first-progress tracing reports startup and cache decisions', { skip: TLB_SKIP }, t => {
+  const c = setup(t);
+  c.guest = buildGuest(c.tmp);
+  const lib = buildLib(c);
+  const cache = path.join(c.tmp, 'first.cache');
+  const firstPc = parseElf(fs.readFileSync(c.guest)).sym('L_rw64').toString(16);
+  for (const decision of ['off', 'miss', 'hit']) {
+    const r = runGuest(c, 'basic', lib, {
+      BLINK_LIFT_TRACE: 'first',
+      BLINK_LIFT_ID_CACHE: decision === 'off' ? undefined : cache,
+      CLODE_LIFT_VERIFY: undefined,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.log, new RegExp('lift-time: .* id_cache=' + decision + ' '));
+    assert.deepEqual([...r.log.matchAll(/lift-trace: ([0-9a-f]+) /g)].map(m => m[1]), [firstPc]);
+  }
+  const fault = runGuest(c, 'fault', lib, { BLINK_LIFT_TRACE: 'first' });
+  assert.equal(fault.status, 0, fault.stderr);
+  assert.doesNotMatch(fault.log, /lift-trace-fault:/);
+  const quiet = runGuest(c, 'basic', lib, { BLINK_LIFT_TRACE: undefined });
+  assert.equal(quiet.status, 0, quiet.stderr);
+  assert.doesNotMatch(quiet.log, /lift-(time|trace):/);
+});
+
 test('lift-tlb: caches guest identity safely and emits lift-time trace', { skip: TLB_SKIP }, t => {
   const c = setup(t);
   c.guest = buildGuest(c.tmp);
-  const lib = buildLib(c.tmp, c.guest);
+  const lib = buildLib(c);
   const cache = path.join(c.tmp, 'id.cache');
   const baseEnv = { BLINK_LIFT_TRACE: '1', BLINK_LIFT_ID_CACHE: cache };
 
@@ -381,7 +428,7 @@ test('lift-tlb: caches guest identity safely and emits lift-time trace', { skip:
 test('lift-tlb: falls back to ExecBacking when mprotect RX fails', { skip: TLB_SKIP || process.platform !== 'linux' }, t => {
   const c = setup(t);
   c.guest = buildGuest(c.tmp);
-  const lib = buildLib(c.tmp, c.guest);
+  const lib = buildLib(c);
   const shimSrc = path.join(c.tmp, 'mprot_fail.c');
   const shimSo = path.join(c.tmp, 'mprot_fail.so');
   fs.writeFileSync(shimSrc, `

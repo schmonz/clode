@@ -1,0 +1,7 @@
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -59,3 +59,3 @@
+ static void LogTime(int64_t load_ms) {
+-  if (g_trace)
++  if (g_trace || g_trace_first)
+     LOGF("lift-time: open_ms=%" PRId64 " exec_ms=%" PRId64

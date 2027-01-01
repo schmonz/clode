@@ -593,6 +593,8 @@ logged IDs. Any refusal or retirement fails the check. With patch 0074, the soak
 `BLINK_LIFT_TRACE=first` to log the first translated return per host thread
 that changes the guest PC. Each run must show that progress on the first
 thread that logged acceptance. This checks execution without logging every block.
+Patch 0075 also reports startup timings and the guest identity cache decision
+(`id_cache=off`, `miss`, or `hit`) in first-progress mode.
 Use `BLINK_LIFT_TRACE=1` for the full instruction fixture traces.
 Unset both variables for the ordinary test.
 
