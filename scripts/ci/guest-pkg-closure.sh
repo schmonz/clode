@@ -98,6 +98,13 @@ case "$platform" in
   netbsd)
     # pkgin needs root even to PLAN. Its summary line is e.g.
     #   "12 packages to install: ..." / "45M to download, 180M to install"
+    for pkg do
+      shift
+      if [ "$pkg" = nodejs-24.x ]; then
+        pkg=$(as_root pkgin avail | awk -f "$(dirname "$0")/pkgin-node24.awk")
+      fi
+      set -- "$@" "$pkg"
+    done
     run_capture as_root pkgin -n install "$@"
     printf '%s\n' "$out" | awk '/^[a-zA-Z0-9_]+-[0-9]/ { print "PKGCLOSURE", $1, "-", "-" }'
     count=$(printf '%s\n' "$out" | awk '/packages? to install/ { for (i = 1; i <= NF; i++) if ($i ~ /^[0-9]+$/) { print $i + 0; exit } }' | tail -1)

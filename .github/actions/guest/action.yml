@@ -269,7 +269,23 @@ runs:
             # failed).
             [ -z "$PKGS" ] || {
               sudo pkgin -y update
+              # Build with the current 24.x package. On NetBSD 10.1,
+              # node scripts/stage0.mjs bootstrap aborted in IsOnCentralStack
+              # with Node 26 on both CPUs (release rehearsal 53166059592).
+              node_pkg=''
+              case " $PKGS " in
+                *" nodejs-24.x "*)
+                  node_pkg=$(sudo pkgin avail | awk -f scripts/ci/pkgin-node24.awk)
+                  PKGS=$(printf '%s\n' "$PKGS" | sed "s/nodejs-24[.]x/$node_pkg/")
+                  ;;
+              esac
               sudo pkgin -y install $PKGS
+              if [ -n "${node_pkg:-}" ]; then
+                case "$(node --version)" in
+                  v24.*) ;;
+                  *) echo "guest: expected $node_pkg on PATH" >&2; exit 1 ;;
+                esac
+              fi
             } ;;
           freebsd)
             [ -z "$PKGS" ] || sudo env ASSUME_ALWAYS_YES=YES pkg install -y $PKGS ;;

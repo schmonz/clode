@@ -167,6 +167,8 @@ export function parsePkgSummary(text) {
   for (const rec of text.split(/\n\n+/)) {
     const base = /^PKGBASE=(.+)$/m.exec(rec)?.[1];
     const full = /^PKGNAME=(.+)$/m.exec(rec)?.[1];
+    // Mirror the guest action's pkgin selector for the build host.
+    if (/^nodejs-24[.][0-9.]+(nb[0-9]+)?$/.test(full)) names.add('nodejs-24.x');
     if (base) names.add(base);
     else if (full) names.add(full.replace(/-[^-]*$/, ''));
   }
