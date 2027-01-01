@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20270101.1
 
 - **Run newer Claude Code on NetBSD amd64 and arm64 and OpenBSD amd64.**
   The native `clode` builders for these platforms include Blink and the
