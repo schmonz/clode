@@ -1494,6 +1494,59 @@ runs:
                 sh scripts/build-blink.sh "$CLODE_BLINK_BUNDLE"
                 ;;
             esac
+            if [ "${{ inputs.leg }}" = netbsd-amd64 ]; then
+              echo "DIAG node=$(command -v node) $(node --version)"
+              echo "DIAG ulimit:"
+              ulimit -a
+              echo "DIAG env count=$(env | wc -l)"
+              echo "DIAG tjs spawn_sync.stdio=" $("$CLODE_TJS_OUT/tjs" eval 'console.log(typeof globalThis.__tjs_spawn_sync, globalThis.__tjs_spawn_sync && globalThis.__tjs_spawn_sync.stdio, JSON.stringify(globalThis.__tjs_spawn_sync && globalThis.__tjs_spawn_sync.options))')
+              echo "DIAG loop: direct /bin/sh x10"
+              i=1; d_fail=0
+              while [ "$i" -le 10 ]; do
+                drc=0
+                node scripts/stage0.mjs bootstrap --out "$CLODE_ASSET_NAME" >"$CLODE_BUILD_SCRATCH/d.$i.out" 2>&1 || drc=$?
+                if [ "$drc" -ne 0 ]; then
+                  d_fail=$((d_fail + 1))
+                  echo "DIAG direct#$i rc=$drc"
+                  tail -20 "$CLODE_BUILD_SCRATCH/d.$i.out"
+                fi
+                i=$((i + 1))
+              done
+              echo "DIAG direct fails=$d_fail/10"
+              echo "DIAG loop: build.sh x10"
+              i=1; b_fail=0
+              while [ "$i" -le 10 ]; do
+                brc=0
+                ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME" >"$CLODE_BUILD_SCRATCH/b.$i.out" 2>&1 || brc=$?
+                if [ "$brc" -ne 0 ]; then
+                  b_fail=$((b_fail + 1))
+                  echo "DIAG build.sh#$i rc=$brc"
+                  tail -25 "$CLODE_BUILD_SCRATCH/b.$i.out"
+                fi
+                i=$((i + 1))
+              done
+              echo "DIAG build.sh fails=$b_fail/10"
+              echo "DIAG loop: tjs __tjs_spawn_sync (piped) x10"
+              "$CLODE_TJS_OUT/tjs" eval '
+                const asset = tjs.env.CLODE_ASSET_NAME;
+                const node = "/usr/pkg/bin/node";
+                const env = Object.entries(tjs.env).map(([k, v]) => k + "=" + v);
+                const dec = new TextDecoder();
+                let fails = 0;
+                for (let i = 1; i <= 10; i++) {
+                  const r = globalThis.__tjs_spawn_sync(node, ["scripts/stage0.mjs", "bootstrap", "--out", asset], { env, stdio: ["ignore", "pipe", "pipe"], timeoutMs: 0, maxBuffer: 1024 * 1024 });
+                  if (r.status !== 0 || r.signal !== null || r.timedOut) {
+                    fails++;
+                    console.log("DIAG sync#" + i + " status=" + JSON.stringify(r.status) + " signal=" + JSON.stringify(r.signal) + " timedOut=" + JSON.stringify(r.timedOut));
+                    const err = dec.decode(r.stderr);
+                    const out = dec.decode(r.stdout);
+                    if (err) console.log("DIAG sync#" + i + " stderr:\n" + err.slice(-1000));
+                    if (out) console.log("DIAG sync#" + i + " stdout:\n" + out.slice(-500));
+                  }
+                }
+                console.log("DIAG sync fails=" + fails + "/10");
+              ' || echo "DIAG sync eval rc=$?"
+            fi
             ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME" || {
               rc=$?
               echo "DIAG build.sh rc=$rc; node=$(command -v node) $(node --version)"

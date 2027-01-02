@@ -674,6 +674,9 @@ if (require.main === module) {
     process.exitCode = main(process.argv.slice(2));
   } catch (e) {
     console.error((e && e.message) || String(e));
+    if (e && (e.status !== undefined || e.signal !== undefined || e.code !== undefined || e.error !== undefined)) {
+      console.error(`DIAG build-runner err: status=${JSON.stringify(e.status)} signal=${JSON.stringify(e.signal)} code=${JSON.stringify(e.code)} errno=${JSON.stringify(e.errno)} pid=${JSON.stringify(e.pid)} timedOut=${JSON.stringify(e.timedOut)} err=${e.error && e.error.message}`);
+    }
     process.exitCode = 1;
   }
 }
