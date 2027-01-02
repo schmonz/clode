@@ -840,16 +840,17 @@ function fixupLibuvBsdForkSpawn(dir) {
   // battle-tested path upstream libuv uses everywhere off-macOS. The deeper
   // whys are report candidates for the libuv fork.
   // txiki.js v26.11.0's libuv (1.53) sends OpenBSD to fork/exec itself (libuv#5240: its posix_spawn returns 0 for a
-  // path that does not exist), so the guard here is DragonFly and Haiku only, inside upstream's non-OpenBSD branch.
+  // path that does not exist), and does not yet include the NetBSD PR kern/60653 check (uv__spawn_netbsd_stackbase_fixed,
+  // added later in libuv). Force fork/exec for DragonFly, Haiku, and NetBSD inside upstream's non-OpenBSD branch.
   const f = path.join(dir, 'deps/libuv/src/unix/process.c');
   const src = fs.readFileSync(f, 'utf8');
-  const marker = '#if defined(__DragonFly__) || defined(__HAIKU__)';
+  const marker = '#if defined(__DragonFly__) || defined(__HAIKU__) || defined(__NetBSD__)';
   if (src.includes(marker)) {
     console.log('fixup libuv-bsd-fork-spawn: already applied');
     return;
   }
   const anchor = '#if !defined(__linux__) && !defined(_AIX) && !defined(__PASE__)\n  posix_spawn_works = 1;';
-  const guard = `${marker}\n  /* DragonFly/Haiku: the posix_spawn route fails (parent-side EINVAL x2); use the fork/exec fallback path. */\n`
+  const guard = `${marker}\n  /* DragonFly/Haiku: posix_spawn fails (parent-side EINVAL x2); NetBSD: PR kern/60653 (bad p_stackbase). Use fork/exec. */\n`
     + '  posix_spawn_works = 0;\n#elif !defined(__linux__) && !defined(_AIX) && !defined(__PASE__)\n  posix_spawn_works = 1;';
   if (!src.includes(anchor)) {
     throw new Error('fixup libuv-bsd-fork-spawn: anchor not found (libuv changed under the pin — re-derive the fixup)');
