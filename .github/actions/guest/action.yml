@@ -271,7 +271,9 @@ runs:
               sudo pkgin -y update
               # Build with the current 22.x package. On NetBSD 10.1,
               # node scripts/stage0.mjs bootstrap aborted in IsOnCentralStack
-              # with Node 26 on both CPUs (53166059592) and Node 24 on amd64 (53170816540).
+              # with Node 26 on both CPUs (53166059592) and Node 24 on amd64 (53170816540)
+              # while __tjs_spawn_sync used posix_spawn (PR kern/60653). Keep 22.x until
+              # 24/26 are re-measured against the fork/execve engine.
               node_pkg=''
               case " $PKGS " in
                 *" nodejs-22.x "*)
