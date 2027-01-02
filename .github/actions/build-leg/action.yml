@@ -1513,9 +1513,9 @@ runs:
                 i=$((i + 1))
               done
               echo "DIAG direct fails=$d_fail/10"
-              echo "DIAG loop: build.sh x10"
+              echo "DIAG loop: build.sh x20 (after NetBSD fork/exec fix)"
               i=1; b_fail=0
-              while [ "$i" -le 10 ]; do
+              while [ "$i" -le 20 ]; do
                 brc=0
                 ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME" >"$CLODE_BUILD_SCRATCH/b.$i.out" 2>&1 || brc=$?
                 if [ "$brc" -ne 0 ]; then
@@ -1525,15 +1525,15 @@ runs:
                 fi
                 i=$((i + 1))
               done
-              echo "DIAG build.sh fails=$b_fail/10"
-              echo "DIAG loop: tjs __tjs_spawn_sync (piped) x10"
+              echo "DIAG build.sh fails=$b_fail/20"
+              echo "DIAG loop: tjs __tjs_spawn_sync (piped) x20"
               "$CLODE_TJS_OUT/tjs" eval '
                 const asset = tjs.env.CLODE_ASSET_NAME;
                 const node = "/usr/pkg/bin/node";
                 const env = Object.entries(tjs.env).map(([k, v]) => k + "=" + v);
                 const dec = new TextDecoder();
                 let fails = 0;
-                for (let i = 1; i <= 10; i++) {
+                for (let i = 1; i <= 20; i++) {
                   const r = globalThis.__tjs_spawn_sync(node, ["scripts/stage0.mjs", "bootstrap", "--out", asset], { env, stdio: ["ignore", "pipe", "pipe"], timeoutMs: 0, maxBuffer: 1024 * 1024 });
                   if (r.status !== 0 || r.signal !== null || r.timedOut) {
                     fails++;
@@ -1544,8 +1544,25 @@ runs:
                     if (out) console.log("DIAG sync#" + i + " stdout:\n" + out.slice(-500));
                   }
                 }
-                console.log("DIAG sync fails=" + fails + "/10");
+                console.log("DIAG sync fails=" + fails + "/20");
               ' || echo "DIAG sync eval rc=$?"
+              echo "DIAG loop: tjs.spawn (libuv async) x10"
+              "$CLODE_TJS_OUT/tjs" eval '
+                const asset = tjs.env.CLODE_ASSET_NAME;
+                const node = "/usr/pkg/bin/node";
+                (async () => {
+                  let fails = 0;
+                  for (let i = 1; i <= 10; i++) {
+                    const p = tjs.spawn([node, "scripts/stage0.mjs", "bootstrap", "--out", asset], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+                    const st = await p.wait();
+                    if (st.exit_status !== 0 || st.term_signal !== null) {
+                      fails++;
+                      console.log("DIAG async#" + i + " status=" + JSON.stringify(st));
+                    }
+                  }
+                  console.log("DIAG async fails=" + fails + "/10");
+                })();
+              ' || echo "DIAG async eval rc=$?"
             fi
             ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME" || {
               rc=$?

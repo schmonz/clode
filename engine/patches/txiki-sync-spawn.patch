@@ -50,14 +50,14 @@ index 0000000..0f13ec1
 +#include <poll.h>
 +#include <signal.h>
 +#endif
-+/* Tiger floor (spawn-model axis): posix_spawn is 10.5+; below it the
-+ * fork/exec sibling further down serves instead. */
++/* Tiger floor (spawn-model axis) + NetBSD PR kern/60653: posix_spawn is 10.5+
++ * and skipped on NetBSD (bad p_stackbase); fork/exec sibling serves instead. */
 +#if defined(__APPLE__)
 +# include <AvailabilityMacros.h>
 +# if MAC_OS_X_VERSION_MAX_ALLOWED >= 1050 && MAC_OS_X_VERSION_MIN_REQUIRED >= 1050
 +#  define TJS__SPAWN_SYNC_HAS_POSIX_SPAWN 1
 +# endif
-+#elif !defined(_WIN32)
++#elif !defined(_WIN32) && !defined(__NetBSD__)
 +# define TJS__SPAWN_SYNC_HAS_POSIX_SPAWN 1
 +#endif
 +#ifdef TJS__SPAWN_SYNC_HAS_POSIX_SPAWN
